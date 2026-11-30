@@ -2,6 +2,8 @@
 
 本指南说明本仓库的环境、配对校准和基础跟随入口。力反馈和网页启动见[反馈说明](feedback.zh.md)，英文说明见 [Feedback guide](feedback.md)。本仓库基于[原 LeRobot 适配项目](https://github.com/VincentHSS/stararm102-lumos-lerobot)扩展，运行命令以本仓库当前 CLI 为准。
 
+**Lumos 力反馈 V1（0.6.39）的安装入口请使用 [INSTALL_V1.md](INSTALL_V1.md)，启动请使用 [USAGE_V1.md](USAGE_V1.md)。** 下文安装器属于上游基础遥操流程，会下载/编译 SDK 并安装 LeRobot 源码；它不能复原本机 V1 已审核的构造器和量程修正材料。请勿将下文安装命令当作 V1 的一键安装方式。配对校准和关节映射部分可作为技术参考。
+
 ## 环境与安装
 
 使用 Linux、Python 3.12 和 SocketCAN。安装器固定 LeRobot 提交 `3991580a5673f5f0219a4e8835a5f973eeccf9a7` 和 Lumos SDK 提交 `040412542c0b6b6fd2bb6dd652c0de6c666631be`，使用当前激活的 Python 环境。系统依赖安装需要 `sudo`，下载需要网络。

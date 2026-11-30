@@ -41,10 +41,13 @@ class CommandButtonState:
 
     id = None  # Native boards do not implement the legacy ID 7 monitor.
 
-    def __init__(self, *, clock=time.monotonic, group_timeout_s=0.25):
+    def __init__(self, *, clock=time.monotonic, group_timeout_s=0.25, require_startup_release=True):
         if not math.isfinite(group_timeout_s) or group_timeout_s <= 0:
             raise ValueError("group_timeout_s must be finite and positive")
+        if type(require_startup_release) is not bool:
+            raise ValueError("require_startup_release must be a boolean")
         self.clock, self.group_timeout_s = clock, group_timeout_s
+        self.require_startup_release = require_startup_release
         self.locked = None
         self.verified = False
         self.sequence = 0
@@ -55,15 +58,31 @@ class CommandButtonState:
         self._mode = self._group_started = None
         self._uncertain = False
         self._prefix_uncertain = False
+        self._native_seen = False
 
     @property
     def pending(self):
         return self._uncertain or bool(self._joints)
 
+    @property
+    def output_allowed(self):
+        """Allow an explicit no-event startup without inventing board verification."""
+        if self.pending:
+            return False
+        if self.verified and self.locked is False:
+            return True
+        return (
+            not self.require_startup_release and not self._native_seen
+            and not self.verified and self.locked is None
+        )
+
     def _check_deadline(self):
         if self._group_started is None or self.clock() - self._group_started < self.group_timeout_s:
             return
         error = NativeButtonGap(self._joints, self.group_timeout_s)
+        # Even an unresolved short prefix cannot regain no-event startup
+        # permission after its original group deadline has expired.
+        self._native_seen = True
         self.locked, self.verified, self._uncertain = None, False, True
         self._buffer.clear()
         self._joints.clear()
@@ -110,6 +129,7 @@ class CommandButtonState:
                 # Even a truncated or corrupt native command can mean that
                 # the board has already changed the real Leader hold state.
                 # Freeze until a complete six-axis group confirms the state.
+                self._native_seen = True
                 self._uncertain = True
                 self._prefix_uncertain = False
                 if self._group_started is None:

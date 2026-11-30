@@ -4,6 +4,7 @@ from lerobot.cameras import CameraConfig
 from lerobot.robots import RobotConfig
 from lerobot.teleoperators import TeleoperatorConfig
 
+from stararm_lumos_feedback.config import DEFAULT_GRIPPER_MAX_SPEED_MM_S, validate_gripper_speed_mm_s
 from stararm_lumos_feedback.pairing import LEADER_STARTUP_DEFAULTS, ROBOT_STARTUP_DEFAULTS
 
 
@@ -23,6 +24,8 @@ class LumosConfig(RobotConfig):
     startup_wait_s: float = 2.0
     max_speed_deg_per_sec: float = 50.0
     max_target_step_deg: float = 2.0
+    # Physical TypeLJ opening target rate, separate from arm angular limits.
+    gripper_max_speed_mm_s: float = DEFAULT_GRIPPER_MAX_SPEED_MM_S
     # Optional TypeLJ following gains. SDK startup and endpoint gains stay at
     # the bound YAML defaults; None preserves setGripperPosition behavior.
     gripper_follow_kp: float | None = None
@@ -30,6 +33,12 @@ class LumosConfig(RobotConfig):
     # Optional in preview; mandatory for execution. Bounds use SDK joint radians.
     joint_limits_file: str = ""
     cameras: dict[str, CameraConfig] = field(default_factory=dict)
+
+    def __post_init__(self):
+        base_post_init = getattr(super(), "__post_init__", None)
+        if base_post_init is not None:
+            base_post_init()
+        validate_gripper_speed_mm_s(self.gripper_max_speed_mm_s)
 
 
 @TeleoperatorConfig.register_subclass("stararm102")

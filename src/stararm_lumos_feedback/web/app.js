@@ -45,9 +45,6 @@ const copy = {
     columns:["Axis", "SDK position", "Follower motor status", "Measured Nm", "Model Nm", "Residual Nm", "Leader request mW", "Predicted mW", "Leader state", "Temp °C", "Follower mA", "Leader mA", "Age ms"]
   }
 };
-const labels = {
-  deadzone_nm:["静态死区 Nm","Static deadzone Nm"], velocity_margin:["速度余量系数","Velocity margin coefficient"], acceleration_margin:["加速度余量系数","Acceleration margin coefficient"], full_scale_nm:["超死区满输出力矩 Nm","Full-output torque above deadzone Nm"], filter_s:["残差滤波 s","Residual filter s"], acceleration_filter_s:["加速度滤波 s","Acceleration filter s"], confirm_s:["负载确认 s","Load confirmation s"], release_s:["负载释放 s","Load release s"], rise_mw_s:["上升速率 mW/s","Rise mW/s"], fall_mw_s:["下降速率 mW/s","Fall mW/s"], hold_error:["HOLD 角差/开度差","HOLD position error"], hold_load_nm:["HOLD 负载 Nm","HOLD load Nm"], hold_speed:["HOLD 最大速度","HOLD max speed"], hold_confirm_s:["HOLD 确认 s","HOLD confirmation s"], hold_progress:["HOLD 追赶速度界限","HOLD progress rate"], hold_release_error:["HOLD 释放角差/开度差","HOLD release error"], hold_release_load_nm:["HOLD 释放负载 Nm","HOLD release load Nm"], hold_release_s:["HOLD 释放确认 s","HOLD release confirmation s"]
-};
 function readPreference(key) {
   try{return localStorage.getItem(key);}catch{return null;}
 }
@@ -60,9 +57,37 @@ Object.assign(copy.zh, {
   experiment:"跟随＋实验阻尼", startExperiment:"启动实验阻尼",
   experimentNote:"六轴与夹爪分别检查跟随到位，七轴实测均须静止至少 2 秒。首组完成后冻结当时已就绪的基线，未就绪组本次保持零阻尼，运行中不自动补采。各轴实际上升速率见下方，无自动 HOLD。单姿态基线未覆盖全部运动范围，实验状态不代表真机效果已验证。",
   experimentPowerNote:"每轴有效上限为共同与该轴上限的较小值；实际请求随负载变化。默认共同／每轴上限 1200 mW，共同可调 400–1500 mW，各轴可调 0–1500 mW；每轴 0 关闭该轴阻尼。实验无自动或软件 HOLD。mW 是 Leader 请求值。",
-  formalForceBlocked:"正式力反馈尚未就绪。", experimentState:"实验状态", experimentLastReport:"最后报告的实验状态（当前未更新）", experimentCeiling:"额外实验功率上限", experimentNoExtraCap:"无；采用共同／每轴上限", experimentEffectiveCaps:"各轴当前有效上限", experimentEffectiveRise:"各轴当前上升速率", experimentFrozen:"启动基线已冻结", yes:"是", no:"否",
+  formalForceBlocked:"正式力反馈尚未就绪。", experimentState:"实验状态", experimentCeiling:"额外实验功率上限", experimentNoExtraCap:"无；采用共同／每轴上限", experimentEffectiveCaps:"各轴当前有效上限", experimentEffectiveRise:"各轴当前上升速率", experimentFrozen:"启动基线已冻结", yes:"是", no:"否",
   experiment_waiting_baseline:"等待跟随到位并静止采集空载基线", experiment_active:"实验阻尼运行中", experiment_model_invalid:"模型无效，实验输出已停止",
   experiment_partially_active:"部分关节组阻尼运行中", baselineArm:"六轴 J1–J6", baselineGripper:"夹爪", baselineGroupFrozen:"已冻结", baselineGroupWaiting:"等待到位与静止", baselineGroupUnavailable:"启动时未就绪 本次阻尼为 0",
+  experimentFixed:"固定阈值阻尼", experimentNoBaseline:"无需启动基线", experimentWarmup:"模型与滤波预热",
+  experiment_warming_up:"模型与滤波预热中", experiment_waiting_follow_command:"等待首次完整跟随发送",
+  experimentFixedNote:"使用本机绑定策略的固定死区与速度、加速度余量，不采集启动基线、不自动学习、不使用局部双向参考。每轴默认在未完成实机固定阈值整定时仅观察，阻尼请求保持 0；只有已整定轴或下述显式绑定的未整定试用轴允许按残差绝对值判断阻尼，其他轴仍为 0。整定或试用声明须写入本机配置并重新绑定。实际是否输出还取决于功率上限、首次成功跟随发送、短暂预热及下述按钮策略。阈值需按 Lumos 多姿态空载和运动误差核对，不能直接套用 B601 数值；此策略不修正 URDF，也不代表空载手感或真机效果已验收。无自动 HOLD。",
+  experimentButtonStartupRequired:" 按钮启动策略：等待完整真实释放指令后运行。",
+  experimentButtonStartupOptional:" 按钮启动策略：本次显式启动无需先收到按钮事件，持续被动监听，不把未知状态标成已验证。初次软件命令可能解除启动前未观测到的锁定；收到锁定或不完整指令后，暂停从臂新目标并禁止软件覆盖六轴按钮控制。此选项不表示阈值已整定。",
+  experimentFixedSource:"阈值与运动余量来自本机绑定 policy 尚未完成真机验收",
+  experiment_reason_fixed_threshold_damping:"固定阈值已就绪 逐轴判断剩余力矩",
+  experiment_observing_unmeasured:"固定阈值未整定：仅观察，阻尼为 0",
+  experiment_reason_fixed_thresholds_not_measured:"继续计算模型与逐轴剩余力矩；完成实机固定阈值整定并重新绑定前，阻尼请求保持 0。",
+  experiment_partially_measured:"部分轴固定阈值已整定",
+  experiment_reason_fixed_thresholds_partially_measured:"只有已整定轴允许请求阻尼，实际输出仍受功率上限及运行条件限制；其他轴请求保持 0。",
+  experimentFixedReadyAxes:"已完成固定阈值整定的轴", experimentFixedNoReadyAxes:"无",
+  experiment_unmeasured_trial:"未整定阻尼试用",
+  experiment_reason_operator_unmeasured_trial:"未整定试用；模型误差可能触发阻尼。",
+  experimentFixedTrialAxes:"未整定试用轴",
+  experimentFixedTrialNote:" 空载模型误差也可能产生阻尼；此试用不代表有效负载反馈、完成固定阈值整定或真机效果验收。",
+  experiment_reason_warming_up:"等待模型与滤波完成预热",
+  experimentAligned:"六轴时序对齐", experimentAlignedAge:"模型观测延迟",
+  experimentAlignedNote:" 六轴实测力矩、模型和残差来自同一历史时刻 三维姿态仍显示最新反馈 该算法尚待真机验证",
+  experiment_reason_waiting_history:"等待六轴共同时间窗口",
+  experiment_reason_missing_history:"缺少真实 CAN 历史 已暂停阻尼",
+  experiment_reason_history_gap:"CAN 历史存在间断 已清除阻尼与确认状态",
+  experiment_reason_alignment_gap:"模型观测时刻间隔过长 正在重新预热",
+  experiment_reason_alignment_time_not_new:"未收到新的共同观测时刻 已暂停阻尼",
+  experiment_reason_clock_discontinuity:"CAN 接收时钟发生变化 已暂停阻尼",
+  experiment_reason_source_not_fresh:"模型所需的真实回包已过期 已暂停阻尼",
+  experiment_reason_aligned_acceleration_outside_model_range:"对齐后的加速度超出模型范围 已暂停阻尼",
+  experimentFixedFirstWrite:"等待完成首组完整跟随发送 随后进行短暂预热",
   localReferenceTitle:"六轴局部双向参考", localReferenceLastReport:"六轴局部双向参考 最后报告 当前未更新",
   localReferenceEnabled:"已启用", localReferenceDisabled:"未启用 沿用原绝对残差通道", localReferenceWaiting:"已启用 等待冻结参考", localReferenceOutside:"已启用 当前超出参考姿态范围",
   localReferencePaused:"已启用 范围内 局部条件未满足", localReferenceWarming:"已启用 参考范围内 局部预热中", localReferenceEligible:"已启用 参考范围内 局部判定就绪", localReferenceActive:"已启用 参考范围内 正在采用局部通道",
@@ -94,9 +119,37 @@ Object.assign(copy.en, {
   experiment:"Following + experimental damping", startExperiment:"Start experimental damping",
   experimentNote:"Arm and gripper target arrival are checked separately; all seven measured axes must remain stationary for at least 2 seconds. When the first group qualifies, all groups ready at that time freeze. Other groups keep zero damping for this session and are never learned automatically during output. Actual axis rise rates are shown below, with no automatic HOLD. A single pose does not cover the full motion range, and experiment status does not establish hardware performance validation.",
   experimentPowerNote:"Each effective cap is the smaller of the common and axis caps; actual requests vary with load. Common/axis defaults are 1200 mW. The common cap is adjustable from 400–1500 mW and each axis from 0–1500 mW; 0 disables that axis. Experimental mode has no automatic or software HOLD. mW is a Leader request.",
-  formalForceBlocked:"Formal force feedback is not ready.", experimentState:"Experiment state", experimentLastReport:"Last reported experiment state (updates stopped)", experimentCeiling:"Additional experimental power cap", experimentNoExtraCap:"None; common/axis caps apply", experimentEffectiveCaps:"Current effective axis caps", experimentEffectiveRise:"Current axis rise rates", experimentFrozen:"Startup baseline frozen", yes:"Yes", no:"No",
+  formalForceBlocked:"Formal force feedback is not ready.", experimentState:"Experiment state", experimentCeiling:"Additional experimental power cap", experimentNoExtraCap:"None; common/axis caps apply", experimentEffectiveCaps:"Current effective axis caps", experimentEffectiveRise:"Current axis rise rates", experimentFrozen:"Startup baseline frozen", yes:"Yes", no:"No",
   experiment_waiting_baseline:"Waiting for target arrival and stationary unloaded baseline", experiment_active:"Experimental damping active", experiment_model_invalid:"Model invalid; experimental output stopped",
   experiment_partially_active:"Damping active for qualified groups", baselineArm:"Arm J1–J6", baselineGripper:"Gripper", baselineGroupFrozen:"Frozen", baselineGroupWaiting:"Waiting for arrival and stationarity", baselineGroupUnavailable:"Unready at startup · Zero damping this session",
+  experimentFixed:"Fixed-threshold damping", experimentNoBaseline:"No startup baseline required", experimentWarmup:"Model and filter warmup",
+  experiment_warming_up:"Model and filters warming up", experiment_waiting_follow_command:"Waiting for the first complete following write",
+  experimentFixedNote:"Uses fixed deadzones and velocity/acceleration margins from the locally bound policy, with no startup baseline, automatic learning or local bidirectional reference. By default, until an axis's hardware fixed-threshold tuning is completed, its observation continues and damping requests stay at 0. Only tuned axes or the explicitly bound untuned trial axes listed below may request absolute-residual damping; all other axes stay at 0. Tuning or trial declarations must be saved in the local profile and the binding regenerated. Actual output also depends on power caps, the first successful following write, a short warmup and the button policy below. Determine thresholds from Lumos unloaded and moving errors across multiple poses; do not copy B601 values. This strategy does not repair the URDF or establish unloaded feel or hardware performance validation. No automatic HOLD.",
+  experimentButtonStartupRequired:" Button startup policy: wait for a complete real release command before running.",
+  experimentButtonStartupOptional:" Button startup policy: this explicit start does not require a prior button event. Passive reception continues; unknown state is not marked verified. The first software command may release an unobserved pre-start lock. An observed lock or incomplete command pauses new Follower targets and prevents software from overriding the board on the six arm joints. This option does not establish completed threshold tuning.",
+  experimentFixedSource:"Thresholds and motion margins come from the locally bound policy Hardware acceptance is incomplete",
+  experiment_reason_fixed_threshold_damping:"Fixed thresholds ready Per-axis residual checks are active",
+  experiment_observing_unmeasured:"Fixed thresholds are untuned: observing only, damping is 0",
+  experiment_reason_fixed_thresholds_not_measured:"Model and per-axis residual observation continues; damping requests stay at 0 until hardware threshold tuning is completed and the profile is rebound.",
+  experiment_partially_measured:"Fixed thresholds tuned for some axes",
+  experiment_reason_fixed_thresholds_partially_measured:"Only tuned axes may request damping; actual output still depends on power caps and runtime conditions. All other axes keep requests at 0.",
+  experimentFixedReadyAxes:"Axes with completed fixed-threshold tuning", experimentFixedNoReadyAxes:"None",
+  experiment_unmeasured_trial:"Untuned damping trial",
+  experiment_reason_operator_unmeasured_trial:"Untuned trial; model error may trigger damping.",
+  experimentFixedTrialAxes:"Untuned trial axes",
+  experimentFixedTrialNote:" Unloaded model error may also produce damping; this trial does not establish valid load feedback, completed fixed-threshold tuning or hardware performance acceptance.",
+  experiment_reason_warming_up:"Waiting for model and filter warmup",
+  experimentAligned:"Time-aligned arm dynamics", experimentAlignedAge:"Model observation delay",
+  experimentAlignedNote:" Arm measured torque, model torque and residual share one historical time; the 3D pose still uses latest feedback. Hardware validation is pending.",
+  experiment_reason_waiting_history:"Waiting for a shared six-axis time window",
+  experiment_reason_missing_history:"Real CAN history is unavailable; damping is paused",
+  experiment_reason_history_gap:"CAN history has a gap; damping and confirmation have been cleared",
+  experiment_reason_alignment_gap:"Model observations are too far apart; restarting warmup",
+  experiment_reason_alignment_time_not_new:"No new shared observation time; damping is paused",
+  experiment_reason_clock_discontinuity:"CAN receive clock changed; damping is paused",
+  experiment_reason_source_not_fresh:"Real feedback required by the model has expired; damping is paused",
+  experiment_reason_aligned_acceleration_outside_model_range:"Aligned acceleration exceeds the model range; damping is paused",
+  experimentFixedFirstWrite:"Waiting for the first complete successful following write then a short warmup",
   localReferenceTitle:"Local bidirectional arm reference", localReferenceLastReport:"Local bidirectional arm reference · Last report · Updates stopped",
   localReferenceEnabled:"Enabled", localReferenceDisabled:"Disabled · Original absolute-residual channel", localReferenceWaiting:"Enabled · Waiting for a frozen reference", localReferenceOutside:"Enabled · Outside the reference pose region",
   localReferencePaused:"Enabled · Within region · Local conditions not met", localReferenceWarming:"Enabled · Within region · Local warmup", localReferenceEligible:"Enabled · Within region · Local check ready", localReferenceActive:"Enabled · Within region · Local channel selected",
@@ -154,7 +207,7 @@ Object.assign(copy.zh, {
   followNote:"基础跟随会使能从臂，并按 Leader 姿态实际运动；不向 Leader 输出阻尼。工程基础跟随不使用六轴动力学加速度门禁，其他运动和通信保护保留。",
   monitorNote:"跟随监测会使能从臂并实际跟随，同时计算模型残差和预计阻尼；不向 Leader 输出阻尼。此模式仍执行动力学加速度检查。",
   runNote:"力反馈会使能从臂、实际跟随，并按逐轴剩余力矩向 Leader 请求阻尼。",
-  connectionMotionNote:"基础跟随和跟随监测会使能从臂并实际运动；监测模式不输出阻尼。停止会退出控制，可能失去重力支撑；请先支撑从臂。已进入 SDK 的动作不能撤回；此按钮不是机械急停。",
+  connectionMotionNote:"启动会使能从臂并闭合夹爪；停止前请支撑从臂。",
   connectionSwitchNote:"切换模式前，请先停止当前模式。",
   force_profile_unreviewed:"正式力反馈暂不可启动：动态阈值、空载和带载响应尚未验收。模型覆盖状态单独显示；真实 CAD 和联网成功不能确认力反馈就绪。",
   sdk_motor_range_mismatch:"运动暂不可启动：SDK 编码及解码量程与实机不一致，量程修正尚未就绪。需安装并验证匹配实机的底层修正；可连接只读状态查看真实姿态。",
@@ -169,7 +222,7 @@ Object.assign(copy.en, {
   followNote:"Basic following enables the Follower and moves it according to the Leader pose. No damping is sent to the Leader. Engineering basic following omits the arm dynamics acceleration admission; other motion and communication protections remain.",
   monitorNote:"Monitoring enables and moves the Follower while calculating model residuals and predicted damping. No damping is sent to the Leader. Dynamics acceleration checks remain active in this mode.",
   runNote:"Force feedback enables and moves the Follower, and requests Leader damping from each axis residual torque.",
-  connectionMotionNote:"Basic following and monitoring enable and move the Follower; monitoring sends no damping. Stopping exits control and may remove gravity support. Support the Follower first. Actions already passed to the SDK cannot be recalled. This button is not a mechanical emergency stop.",
+  connectionMotionNote:"Starting enables the Follower and closes its gripper. Support the Follower before stopping.",
   connectionSwitchNote:"Stop the current mode before switching.",
   force_profile_unreviewed:"Formal force feedback is unavailable: dynamic thresholds and unloaded/loaded response await acceptance. Model coverage is shown separately; actual CAD and a working connection do not establish force readiness.",
   sdk_motor_range_mismatch:"Motion is unavailable: SDK packing and decoding ranges disagree with the hardware, and the range correction is not ready. Install and verify a matching native correction. Read-only connection can show the real pose.",
@@ -324,9 +377,26 @@ Object.assign(copy.en, {
   recapture_pending:"A recapture request is already queued; please wait", recapture_collecting:"Recapture is in progress; please wait",
   session_stopped:"The session stopped; recapture was cancelled"
 });
+Object.assign(copy.zh, {
+  tuningTitle:"遥操作参数", directionsTitle:"遥操作方向", policyTitle:"力反馈参数", tuningSave:"保存参数", tuningReset:"还原修改",
+  tuningReady:"保存后下次启动生效", tuningRunning:"运行中只读", tuningUnavailable:"当前服务不支持调参",
+  tuningDisconnected:"网页连接中断", tuningSaving:"保存中…", tuningSaved:"参数已保存", tuningDraft:"有未保存的修改",
+  tuningInvalid:"请检查参数范围", tuningFailed:"参数保存失败", tuningUnit:"单位", tuningField:"参数",
+  tuningBusy:"请先停止当前会话", session_running:"请先停止当前会话", tuning_unavailable:"当前服务不支持调参", binding_changed:"配置已变化，参数未保存", tuning_conflict:"参数未保存，请检查配置", tuning_changed:"参数已由其他页面更新，请还原修改后重试"
+});
+Object.assign(copy.en, {
+  tuningTitle:"Teleoperation parameters", directionsTitle:"Teleoperation direction", policyTitle:"Force feedback parameters", tuningSave:"Save parameters", tuningReset:"Discard changes",
+  tuningReady:"Saved changes apply on next start", tuningRunning:"Read only while running", tuningUnavailable:"Tuning unavailable in this service",
+  tuningDisconnected:"Dashboard disconnected", tuningSaving:"Saving…", tuningSaved:"Parameters saved", tuningDraft:"Unsaved changes",
+  tuningInvalid:"Check parameter ranges", tuningFailed:"Could not save parameters", tuningUnit:"Unit", tuningField:"Parameter",
+  tuningBusy:"Stop the current session first", session_running:"Stop the current session first", tuning_unavailable:"Tuning unavailable in this service", binding_changed:"Configuration changed; parameters were not saved", tuning_conflict:"Parameters were not saved; check configuration", tuning_changed:"Parameters changed in another page; discard changes and retry"
+});
+let tuningDirty = false, tuningPending = false, tuningMessage = "", tuningError = "";
+let tuningSchemaSignature = "";
+const tuningElements = {teleop:new Map(), policy:new Map()};
 let state = null, dirty = false, pageConnected = false;
 let modelDefinition = null, solidViewer = null, viewerFailed = false, modelFailed = false;
-let showAlignmentTarget = true;
+let showAlignmentTarget = false;
 let stateReceivedAt = 0, freshnessTimer = null, connectionRequestPending = false;
 let connectionRequestError = null, connectionRequestNotice = "";
 let baselineRecaptureRequestPending = false, baselineRecaptureRequestError = null;
@@ -405,9 +475,118 @@ function translate() {
   Array.from({length:7},(_,i)=>{if($("capLabel"+i))$("capLabel"+i).textContent=name(i);});
   if(!$("columns").children.length)$("columns").append(document.createElement("tr"));
   cells($("columns").children[0],copy[lang].columns,"th");
-  cells($("policyHead"), [copy[lang].axis, ...Array.from({length:7}, (_,i)=>name(i))], "th");
   if(dirty)$("result").textContent=copy[lang].powerDraft;
   render();
+}
+function tuningSchema(kind) {
+  const schema=state?.tuning?.[kind+"_schema"];
+  return Array.isArray(schema)?schema.filter(field=>typeof field?.key==="string"):[];
+}
+function tuningWritable() {
+  const connection=state?.connection;
+  return Boolean(pageConnected&&state?.tuning?.editable===true&&!tuningPending&&!connectionRequestPending&&!buttonBoardRequestPending&&
+    !["starting","active","stopping"].includes(connection?.state)&&
+    !["active","starting","inspection_active","leader_gap","button_board_waiting"].includes(state?.status));
+}
+function tuningLabel(field) {
+  return field?.[lang==="zh"?"label_zh":"label_en"]??field?.label?.[lang]??field?.key??"";
+}
+function tuningUnit(field, axis=null) {
+  return axis===6?(field.unit_gripper??field.unit??""):(field.arm_unit??field.unit??"");
+}
+function tuningInput(field, id) {
+  const input=document.createElement("input");
+  input.id=id;input.type="number";input.required=true;
+  input.min=String(field.min??0);if(Number.isFinite(field.max))input.max=String(field.max);
+  input.step=String(field.step??"any");
+  return input;
+}
+function renderTuning() {
+  const form=$("tuningForm");if(!form)return;
+  const c=copy[lang], teleop=tuningSchema("teleop"), policy=tuningSchema("policy");
+  const signature=JSON.stringify([teleop,policy]);
+  if(signature!==tuningSchemaSignature){
+    const teleopDraft=tuningDirty?new Map([...tuningElements.teleop].map(([key,control])=>[key,control.input.value])):null;
+    const policyDraft=tuningDirty?new Map([...tuningElements.policy].map(([key,control])=>[key,control.inputs.map(input=>input.value)])):null;
+    tuningSchemaSignature=signature;
+    tuningElements.teleop.clear();tuningElements.policy.clear();
+    $("teleopFields").replaceChildren(...teleop.map(field=>{
+      const label=document.createElement("label"), caption=document.createElement("span"), control=document.createElement("span"), unit=document.createElement("span");
+      label.className="tuning-field";caption.className="tuning-label";control.className="input-unit";unit.className="tuning-unit";
+      const input=tuningInput(field,"teleop_"+field.key);if(teleopDraft?.has(field.key))input.value=teleopDraft.get(field.key);label.append(caption,control);control.append(input,unit);
+      tuningElements.teleop.set(field.key,{field,input,caption,unit});return label;
+    }));
+    $("policyRows").replaceChildren(...policy.map(field=>{
+      const row=document.createElement("tr"), caption=document.createElement("th"), unit=document.createElement("td"), inputs=[];
+      caption.scope="row";unit.className="policy-unit";row.append(caption,unit);
+      for(let i=0;i<7;i++){
+        const cell=document.createElement("td"),input=tuningInput(field,`policy_${field.key}_${i}`);
+        if(policyDraft?.has(field.key))input.value=policyDraft.get(field.key)[i];
+        cell.append(input);row.append(cell);inputs.push(input);
+      }
+      tuningElements.policy.set(field.key,{field,caption,unit,inputs});return row;
+    }));
+  }
+  const writable=tuningWritable(), values=state?.tuning;
+  const directions=values?.directions, validDirections=Array.isArray(directions)&&directions.length===6&&directions.every(value=>value===1||value===-1);
+  for(let i=0;i<6;i++){
+    const input=$("direction"+i);if(!input)continue;
+    input.disabled=!writable||!validDirections;input.setAttribute("aria-label",`J${i+1} ${c.directionsTitle}`);
+    if(!tuningDirty)input.value=validDirections?String(directions[i]):"";
+  }
+  for(const {field,input,caption,unit} of tuningElements.teleop.values()){
+    caption.textContent=tuningLabel(field);unit.textContent=tuningUnit(field);
+    input.disabled=!writable;input.setAttribute("aria-label",`${tuningLabel(field)} ${tuningUnit(field)}`);
+    if(!tuningDirty)input.value=Number.isFinite(values?.teleop?.[field.key])?String(values.teleop[field.key]):"";
+  }
+  cells($("policyHead"),[c.tuningField,c.tuningUnit,...Array.from({length:7},(_,i)=>name(i))],"th");
+  for(const {field,caption,unit,inputs} of tuningElements.policy.values()){
+    caption.textContent=tuningLabel(field);
+    const arm=tuningUnit(field,0), gripper=tuningUnit(field,6);
+    unit.textContent=arm===gripper?arm:`${arm} / ${gripper}`;
+    inputs.forEach((input,i)=>{
+      input.disabled=!writable;input.setAttribute("aria-label",`${name(i)} ${tuningLabel(field)} ${tuningUnit(field,i)}`);
+      if(!tuningDirty)input.value=Number.isFinite(values?.policy?.[i]?.[field.key])?String(values.policy[i][field.key]):"";
+    });
+  }
+  form.setAttribute("aria-disabled",String(!writable));
+  $("saveTuning").disabled=!writable||!tuningDirty;
+  $("resetTuning").disabled=!tuningDirty||tuningPending;
+  $("tuningStatus").textContent=!pageConnected?c.tuningDisconnected:!values||values.reason==="unavailable"?c.tuningUnavailable:tuningPending?c.tuningSaving:writable?c.tuningReady:c.tuningRunning;
+  $("tuningResult").textContent=tuningError||(tuningDirty?c.tuningDraft:tuningMessage?c[tuningMessage]??tuningMessage:"");
+  $("tuningResult").dataset.tone=tuningError?"error":"";
+}
+function resetTuning() {
+  if(tuningPending)return;
+  tuningDirty=false;tuningError="";tuningMessage="";renderTuning();
+}
+async function saveTuning(event) {
+  event.preventDefault();
+  if(!tuningWritable()){tuningError=copy[lang].tuningBusy;renderTuning();return;}
+  if(!tuningDirty)return;
+  const teleop={},policy=Array.from({length:7},()=>({}));
+  const directions=Array.from({length:6},(_,i)=>Number($("direction"+i)?.value));
+  let valid=true;
+  const read=(input,field)=>{
+    const value=String(input.value).trim()===""?NaN:Number(input.value);
+    if(!Number.isFinite(value)||value<(field.min??0)||(Number.isFinite(field.max)&&value>field.max))valid=false;
+    return value;
+  };
+  for(const [key,{input,field}] of tuningElements.teleop)teleop[key]=read(input,field);
+  for(const [key,{inputs,field}] of tuningElements.policy)inputs.forEach((input,i)=>policy[i][key]=read(input,field));
+  if(!directions.every(value=>value===1||value===-1))valid=false;
+  if(!valid){tuningError=copy[lang].tuningInvalid;renderTuning();return;}
+  tuningPending=true;tuningError="";tuningMessage="";renderTuning();
+  try{
+    const response=await timedFetch("/api/tuning",{method:"POST",headers:{"Content-Type":"application/json","X-Feedback-Token":state?.token??""},body:JSON.stringify({teleop,policy,directions})},10000);
+    const value=await response.json();
+    if(!response.ok)throw new Error(copy[lang][value.code]??value.error??copy[lang].tuningFailed);
+    if(value.tuning)state.tuning=value.tuning;
+    else if(value.teleop_schema)state.tuning=value;
+    if(Array.isArray(state.tuning?.policy))state.policy=state.tuning.policy;
+    tuningDirty=false;tuningMessage="tuningSaved";
+  }catch(error){tuningError=error.message||copy[lang].tuningFailed;}
+  finally{tuningPending=false;renderTuning();}
 }
 function sdkRangeDetails(items) {
   if(!Array.isArray(items))return "";
@@ -476,10 +655,15 @@ function errorText(source) {
 const availableModes = connection => Array.isArray(connection?.available_modes) ? connection.available_modes : ["inspect"];
 const modeCanStart = (connection, mode) => connection?.can_start === true && availableModes(connection).includes(mode) && !connection.blocked_modes?.[mode];
 const feedbackStartMode = connection => availableModes(connection).includes("experiment") ? "experiment" : "run";
+const fixedThresholdMode = () => (state?.experimental?.threshold_mode ?? state?.connection?.threshold_mode) === "fixed";
+function fixedThresholdTrialNames() {
+  const trial=state?.experimental?.fixed_threshold_trial_axes??state?.connection?.fixed_threshold_trial_axes;
+  return Array.isArray(trial)&&trial.length===7&&trial.every(value=>typeof value==="boolean")?trial.flatMap((value,i)=>value?[name(i)]:[]):[];
+}
 function renderBaselineAdmission() {
   const panel=$("baselineAdmissionPanel"), body=$("baselineAdmissionRows");if(!panel||!body)return;
   const admission=state?.baseline_admission, c=copy[lang];
-  const waiting=state?.mode==="experiment"&&["waiting_baseline","partially_active"].includes(state?.experimental?.state)&&state.experimental.baseline_frozen===false&&telemetryFresh()&&admission?.allowed===false;
+  const waiting=!fixedThresholdMode()&&state?.mode==="experiment"&&["waiting_baseline","partially_active"].includes(state?.experimental?.state)&&state.experimental.baseline_frozen===false&&telemetryFresh()&&admission?.allowed===false;
   const value=(key,i)=>Array.isArray(admission?.[key])?admission[key][i]:null;
   const fields=["target","sent_target","measured_position","target_error","target_tolerance","arrival_error","arrival_tolerance"];
   const blocked=i=>Array.isArray(admission?.blocked_axes)&&(admission.blocked_axes.includes(i)||admission.blocked_axes.includes(value("axis_names",i)));
@@ -495,22 +679,39 @@ function renderBaselineAdmission() {
 }
 function renderExperimental() {
   const panel=$("experimentalPanel");if(!panel)return;
-  const experimental=state?.experimental, c=copy[lang];
+  const experimental=state?.experimental, c=copy[lang], fixedMode=fixedThresholdMode();
+  const aligned=(experimental?.dynamics_observer??state?.connection?.dynamics_observer)==="aligned_rnea";
   setVisible(panel,Boolean(experimental||availableModes(state?.connection).includes("experiment")||state?.mode==="experiment"));
   renderBaselineAdmission();
   renderLocalReference();
   renderBaselineRecapture();
   if(panel.hidden)return;
-  const status=typeof experimental?.state==="string"?c["experiment_"+experimental.state]??experimental.state:"—";
+  const expired=Boolean(experimental&&!telemetryFresh());
+  const status=expired?(["stopped","error"].includes(state?.connection?.state)||state?.status==="stopped"?c.stopped:c.telemetryStale):typeof experimental?.state==="string"?fixedMode&&["waiting_baseline","partially_active"].includes(experimental.state)?c.experiment_warming_up:c["experiment_"+experimental.state]??experimental.state:fixedMode&&state?.connection?.state==="idle"?c.connection_idle:"—";
   const frozen=typeof experimental?.baseline_frozen==="boolean"?(experimental.baseline_frozen?c.yes:c.no):"—";
-  const label=experimental&&!telemetryFresh()?c.experimentLastReport:c.experimentState;
+  const label=c.experimentState;
   const ceiling=experimental?.ceiling_mw;
   const ceilingText=ceiling===null?c.experimentNoExtraCap:Number.isFinite(ceiling)?`${fmt(ceiling)} mW`:"—";
-  $("experimentalStatus").textContent=`${label}: ${status} · ${c.experimentCeiling}: ${ceilingText} · ${c.experimentFrozen}: ${frozen}`;
+  $("experimentalStatus").textContent=fixedMode?`${label}: ${c.experimentFixed} · ${status}`:`${label}: ${status} · ${c.experimentCeiling}: ${ceilingText} · ${c.experimentFrozen}: ${frozen}`;
+  const trialNames=fixedMode?fixedThresholdTrialNames():[];
+  if(trialNames.length)$("experimentalStatus").textContent+=` · ${c.experimentFixedTrialAxes}: ${trialNames.join(", ")}`;
+  if(aligned)$("experimentalStatus").textContent+=` · ${c.experimentAligned}`;
+  if($("experimentalWarmup")){
+    setVisible($("experimentalWarmup"),fixedMode&&Boolean(experimental));
+    $("experimentalWarmup").textContent=fixedMode&&experimental?`${c.experimentWarmup}: ${fmt(experimental?.warmup_s)} / ${fmt(experimental?.warmup_required_s)} s · ${c.experimentFixedSource}`:"";
+    const ready=experimental?.fixed_threshold_ready_axes;
+    if(fixedMode&&Array.isArray(ready)&&ready.length===7&&ready.every(value=>typeof value==="boolean")){
+      const names=ready.flatMap((value,i)=>value?[name(i)]:[]);
+      $("experimentalWarmup").textContent+=` · ${c.experimentFixedReadyAxes}: ${names.join(", ")||c.experimentFixedNoReadyAxes}`;
+    }
+    const trial=fixedThresholdTrialNames();
+    if(fixedMode&&experimental&&trial.length)$("experimentalWarmup").textContent+=` · ${c.experimentFixedTrialAxes}: ${trial.join(", ")}`;
+    if(aligned&&state?.aligned_dynamics?.valid===true&&Number.isFinite(state.aligned_dynamics.age_s))$("experimentalWarmup").textContent+=` · ${c.experimentAlignedAge}: ${fmt(state.aligned_dynamics.age_s*1000)} ms`;
+  }
   if($("experimentalBaselines")){
     const groups=experimental?.baseline_groups;
-    setVisible($("experimentalBaselines"),Boolean(groups));
-    $("experimentalBaselines").textContent=groups?[['arm',c.baselineArm],['gripper',c.baselineGripper]].map(([key,title])=>{
+    setVisible($("experimentalBaselines"),!fixedMode&&Boolean(groups));
+    $("experimentalBaselines").textContent=!fixedMode&&groups?[['arm',c.baselineArm],['gripper',c.baselineGripper]].map(([key,title])=>{
       const group=groups[key], detail=group?.frozen===true?c.baselineGroupFrozen:experimental.baseline_collection_closed===true?c.baselineGroupUnavailable:c.baselineGroupWaiting;
       return `${title}: ${detail}`;
     }).join(" · "):"";
@@ -530,14 +731,14 @@ function renderExperimental() {
     const rates=Array.from({length:7},(_,i)=>Array.isArray(reported)&&Number.isFinite(reported[i])?reported[i]:null);
     $("experimentalRise").textContent=`${c.experimentEffectiveRise}: ${rates.map((rate,i)=>`${name(i)} ${fmt(rate)}`).join(" · ")} mW/s`;
   }
-  const reason=experimental?.reason;
-  $("experimentalReason").textContent=typeof reason==="string"?c[`experiment_reason_${reason}`]??reason:"";
+  const reason=expired?null:experimental?.reason;
+  $("experimentalReason").textContent=fixedMode&&reason==="waiting_first_follow_command"?c.experimentFixedFirstWrite:typeof reason==="string"?c[`experiment_reason_${reason}`]??reason:"";
 }
 function renderLocalReference() {
   const panel=$("localReferencePanel");if(!panel)return;
   const local=state?.experimental?.local_reference, c=copy[lang], fresh=telemetryFresh()&&state?.mode==="experiment";
-  setVisible(panel,Boolean(local));
-  if(!local)return;
+  setVisible(panel,!fixedThresholdMode()&&Boolean(local));
+  if(panel.hidden)return;
   const detail=local.enabled===false?c.localReferenceDisabled:local.enabled!==true?c.localReferenceUnknown:!fresh?`${c.localReferenceEnabled} · ${c.localReferenceUnknown}`:local.available!==true?c.localReferenceWaiting:local.in_region===false?c.localReferenceOutside:local.in_region!==true?c.localReferenceUnknown:local.reason==="warming_local_reference"?c.localReferenceWarming:local.eligible!==true?c.localReferencePaused:local.active===true?c.localReferenceActive:c.localReferenceEligible;
   $("localReferenceStatus").textContent=`${fresh?c.localReferenceTitle:c.localReferenceLastReport}: ${detail}`;
   const reason=local.reason;
@@ -554,7 +755,7 @@ function renderLocalReference() {
 }
 function baselineRecaptureConditions() {
   const connection=state?.connection, reported=state?.experimental?.effective_caps_mw;
-  const active=connection?.state==="active"&&connection.mode==="experiment"&&state?.mode==="experiment"&&state.status==="active";
+  const active=!fixedThresholdMode()&&connection?.state==="active"&&connection.mode==="experiment"&&state?.mode==="experiment"&&state.status==="active";
   const zeroCaps=Array.isArray(reported)&&reported.length===7&&reported.every(cap=>Number.isFinite(cap)&&cap===0);
   const recapture=connection?.baseline_recapture??state?.baseline_recapture;
   const busy=baselineRecaptureRequestPending||["pending","collecting"].includes(recapture?.state);
@@ -563,6 +764,7 @@ function baselineRecaptureConditions() {
 function renderBaselineRecapture() {
   const panel=$("baselineRecapturePanel"), checkbox=$("baselineRecaptureUnloaded"), button=$("recaptureBaseline");
   if(!panel||!checkbox||!button)return;
+  setVisible(panel,!fixedThresholdMode());
   const c=copy[lang], {active,zeroCaps,recapture,busy,allowed}=baselineRecaptureConditions();
   checkbox.disabled=!allowed;
   if(!allowed)checkbox.checked=false;
@@ -652,7 +854,6 @@ function renderConnection() {
     $("startupPose").value=startupPose;
     $("startupPose").disabled=!pageConnected||connectionRequestPending||buttonBoardRequestPending||(connection.can_stop===true&&mode!=="inspect")||connection.state==="stopping";
   }
-  if($("startupPoseNote"))$("startupPoseNote").textContent=startupPose==="leader_target"?c.startupLeaderTargetNote:startupPose==="current_relative"?c.startupRelativeNote:startupPose==="home"?c.startupHomeNote:c.startupPoseNote;
   const attempted=$("attemptedStartupPose");
   if(attempted){
     setVisible(attempted,mode!=="inspect"&&["error","stopped"].includes(connection.state)&&Boolean(connection.startup_pose));
@@ -668,7 +869,6 @@ function renderConnection() {
   }
   if(disconnect){disconnect.textContent=mode==="inspect"?c.disconnectHardware:c.stopMotion;disconnect.disabled=!pageConnected||connectionRequestPending||buttonBoardRequestPending||connection.can_stop!==true;}
   if($("connectionMotionNote"))$("connectionMotionNote").textContent=c.connectionMotionNote;
-  if($("connectionSwitchNote"))setVisible($("connectionSwitchNote"),connection.can_stop===true);
   if($("feedbackBlocked")){
     const reason=connection.blocked_modes?.run;
     setVisible($("feedbackBlocked"),Boolean(reason||!availableModes(connection).includes("run")));
@@ -717,7 +917,6 @@ function render() {
   $("status").textContent=pageConnected?`${statusLabel}${stale&&state.status==="leader_gap"?` · ${c.telemetryStale}`:""} · ${c[displayMode] ?? displayMode}`:c.disconnected;
   $("status").dataset.tone=!pageConnected||state.error||state.status==="error"?"error":stale?"stale":telemetryFresh()?"live":"idle";
   if($("previewNotice")){setVisible($("previewNotice"),state.ui_preview===true);$("previewNotice").textContent=c.previewReadOnly;}
-  if($("displaySmoothing"))$("displaySmoothing").textContent=c.displaySmoothing;
   renderConnection();
   const profile=state.profile_status ?? {}, warnings=[];
   if (profile.engineering) warnings.push(c.engineeringInitial);
@@ -727,11 +926,11 @@ function render() {
   const unverified=state.residual_verified === false || profile.engineering || profile.mass_confirmed === false;
   if (unverified) warnings.push(c.candidateResidual);
   $("commissioning").textContent=warnings.join(" "); setVisible($("commissioning"),warnings.length>0);
-  $("modeNote").textContent=c[displayMode+"Note"]??"";
-  if($("powerNote"))$("powerNote").textContent=displayMode==="experiment"?c.experimentPowerNote:c.powerNote;
   const baseline={not_recorded:c.baselineUnknown,not_measured:c.baselineNotMeasured,candidate:c.baselineCandidate,measured_unverified:c.baselineCandidate,insufficient:c.baselineInsufficient};
   const observedBaseline=!["inspect","preview"].includes(state.mode) && state.baseline;
-  if (state.mode==="experiment") {
+  if (fixedThresholdMode()) {
+    $("baseline").textContent=`${c.experimentFixed} · ${c.experimentNoBaseline} · ${c.experimentFixedSource}`;
+  } else if (state.mode==="experiment") {
     $("baseline").textContent=`${c.experimentFrozen}: ${typeof state.experimental?.baseline_frozen==="boolean"?(state.experimental.baseline_frozen?c.yes:c.no):"—"}. ${c.baselineCaution}`;
   } else if (observedBaseline && typeof observedBaseline === "object") {
     const count=Number.isFinite(observedBaseline.sample_count)?observedBaseline.sample_count:0;
@@ -753,9 +952,7 @@ function render() {
     const p=state.requested_mw?.[i];
     return [name(i),fmt(state.q_sdk?.[i]),motorState(state.motor_status?.[i],c),fmt(state.measured_nm?.[i]),fmt(state.model_nm?.[i]),fmt(state.residual_nm?.[i]),fmt(p),fmt(state.predicted_mw?.[i]),leaderState(p,state.hold_requested?.[i],c,i),fmt(state.temperature_c?.[i]),fmt(state.current_ma?.[i]),fmt(state.leader_current_ma?.[i]),fmt(state.age_ms?.[i])];
   }));
-  tableRows($("policyRows"),Object.entries(labels).map(([key,label])=>{
-    return [label[lang==="zh"?0:1],...Array.from({length:7},(_,i)=>{const value=state.policy?.[i]?.[key];return Number.isFinite(value)?String(value):"—";})];
-  }));
+  renderTuning();
   draw();
 }
 function alignmentReference() {
@@ -776,7 +973,7 @@ function renderAlignment() {
   const currentFresh=available&&telemetryFresh()&&Array.isArray(state?.q_sdk)&&state.q_sdk.length>=6&&state.q_sdk.slice(0,6).every(Number.isFinite);
   const running=currentFresh&&state?.connection?.state==="active"&&["follow","monitor","experiment"].includes(state?.mode);
   if($("alignmentStatus"))$("alignmentStatus").textContent=direct?c.alignmentLeaderTarget:relative?(running?c.alignmentRelativeRunning:currentFresh?c.alignmentRelativeFresh:c.alignmentRelativeMissing):current?(running?c.alignmentCurrentPoseRunning:currentFresh?c.alignmentCurrentPoseFresh:c.alignmentCurrentPoseMissing):!modelDefinition&&!modelFailed?c.alignmentLoading:!available?c.alignmentUnavailable:currentFresh?c.alignmentCurrentFresh:c.alignmentNeedsLive;
-  for(const [key,text] of [["alignmentNote",direct?c.alignmentLeaderTargetNote:relative?c.alignmentRelativeNote:current?c.alignmentCurrentPoseNote:c.alignmentNote],["leaderHomeNote",direct?c.leaderTargetCalibrationNote:current&&!relative?c.leaderCurrentNote:c.leaderHomeNote],["alignmentTargetLegend",current?c.currentPoseLegend:c.alignmentTargetLegend],["showAlignmentTarget",current?c.showCurrentAlignmentTarget:c.showAlignmentTarget]])document.querySelectorAll(`[data-i18n="${key}"]`).forEach(el=>el.textContent=text);
+  for(const [key,text] of [["alignmentTargetLegend",current?c.currentPoseLegend:c.alignmentTargetLegend],["showAlignmentTarget",current?c.showCurrentAlignmentTarget:c.showAlignmentTarget]])document.querySelectorAll(`[data-i18n="${key}"]`).forEach(el=>el.textContent=text);
   if(!$("alignmentRows"))return;
   if(!available){$("alignmentRows").replaceChildren();return;}
   const degrees=value=>value*180/Math.PI;
@@ -832,8 +1029,6 @@ function draw() {
   if(!modelDefinition){if(source)source.textContent=modelFailed?c.modelUnavailable:c.modelLoading;return;}
   const realMeshes=modelDefinition.geometry_source==="urdf_meshes";
   const modelLabel=typeof modelDefinition.source?.label==="string"?modelDefinition.source.label:"URDF";
-  const note=realMeshes?c.meshNote.replace("{source}",modelLabel):c.schematicNote;
-  document.querySelectorAll('[data-i18n="poseNote"]').forEach(el=>{if(el.textContent!==note)el.textContent=note;});
   const displayed=displayPose(modelDefinition,state),{q,opening}=displayed;
   const active=displayed.source==="current"&&telemetryFresh();
   const target=showAlignmentTarget?alignmentReference()?.target_urdf_rad??null:null;
@@ -861,7 +1056,22 @@ function draw() {
     source.dataset.live=String(active);
     source.dataset.geometry=viewerFailed?"mesh_error":solidViewer?.geometrySource??(realMeshes?"loading_meshes":"urdf_schematic");
   }
-  if(solidViewer){solidViewer.update(q,opening,target,{live:active,sampleTime:stateReceivedAt});return;}
+  if(solidViewer){
+    // Use the observer's paired residual, including its historical model time.
+    // Some inhibited states retain a previous valid result; do not show it live.
+    const experiment=state?.mode==="experiment";
+    const aligned=(state?.experimental?.dynamics_observer??state?.connection?.dynamics_observer)==="aligned_rnea";
+    const modelValid=["active","inspection_active"].includes(state?.status)&&
+      ["inspect","monitor","run","experiment"].includes(state?.mode)&&
+      (experiment ? state.model_valid===true&&["active","partially_active","unmeasured_trial","observing_unmeasured","partially_measured"].includes(state?.experimental?.state)&&
+        (!aligned||state?.aligned_dynamics?.valid===true) :
+        Array.isArray(state?.model_nm)&&state.model_nm.length>=6&&state.model_nm.slice(0,6).every(Number.isFinite));
+    solidViewer.update(q,opening,target,{
+      live:active,sampleTime:stateReceivedAt,language:lang,modelValid,
+      measuredNm:state?.measured_nm,currentMeasuredNm:state?.current_measured_nm,residualNm:state?.residual_nm,
+      filteredResidualNm:state?.filtered_residual_nm,
+    });return;
+  }
   if(!viewerFailed)return; // Wait for the module without claiming a 2D canvas context.
   if(realMeshes)return; // A CAD failure must remain visible, never turn into a schematic arm.
   const canvas=$("pose"),ctx=canvas.getContext("2d");if(!ctx)return;
@@ -893,6 +1103,9 @@ $("baselineRecaptureUnloaded")?.addEventListener("change",()=>renderBaselineReca
 $("recaptureBaseline")?.addEventListener("click",()=>requestBaselineRecapture());
 $("buttonBoardEnabled")?.addEventListener("change",()=>$("buttonBoardEnabled").checked?requestButtonBoard(true):undefined);
 $("buttonBoardDisabled")?.addEventListener("change",()=>$("buttonBoardDisabled").checked?requestButtonBoard(false):undefined);
+$("tuningForm")?.addEventListener("input",()=>{tuningDirty=true;tuningError="";tuningMessage="";renderTuning();});
+$("tuningForm")?.addEventListener("submit",saveTuning);
+$("resetTuning")?.addEventListener("click",resetTuning);
 $("language").addEventListener("click",changeLanguage);
 $("caps").addEventListener("input",()=>{dirty=true;$("result").textContent=copy[lang].powerDraft;});
 $("caps").addEventListener("submit",async e=>{e.preventDefault();if(!capsWritable()){$("result").textContent=copy[lang].capsReadOnly;return;}try{const response=await timedFetch("/api/caps",{method:"POST",headers:{"Content-Type":"application/json","X-Feedback-Token":state?.token??""},body:JSON.stringify({common_mw:Number($("common").value),axis_mw:Array.from({length:7},(_,i)=>Number($("cap"+i).value))})});const value=await response.json();if(!response.ok)throw new Error(value.code==="caps_read_only"?copy[lang].capsReadOnly:value.error);dirty=false;$("result").textContent=copy[lang].saved;}catch(error){$("result").textContent=error.message;}});

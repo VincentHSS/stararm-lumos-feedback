@@ -31,6 +31,7 @@ class StarArm102(Teleoperator):
         self.hd_button = None
         self.connection_cancel = None
         self.button_wait_until_cancel = False
+        self.button_startup_required = True
         self.button_waiting = None
         self.native_button_rx_active = False
         self.mapping = None
@@ -117,6 +118,8 @@ class StarArm102(Teleoperator):
             raise ButtonDetectionCancelled()
 
     def _validate_button_wait(self):
+        if type(self.button_startup_required) is not bool:
+            raise ValueError("button_startup_required must be a boolean")
         if type(self.button_wait_until_cancel) is not bool:
             raise ValueError("button_wait_until_cancel must be a boolean")
         if self.button_wait_until_cancel and not all(
@@ -127,6 +130,10 @@ class StarArm102(Teleoperator):
     def _detect_button(self):
         self._validate_button_wait()
         self._check_connection_cancelled()
+        if not self.button_startup_required:
+            # The native board remains on the bus. The feedback runtime must
+            # install its continuous RX owner before querying or controlling.
+            return CommandButtonState(require_startup_release=False)
         button_id = self.config.button_id
         if _legacy.ping_fresh(self.leader, button_id):
             self._check_connection_cancelled()

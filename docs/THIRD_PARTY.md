@@ -8,15 +8,15 @@ This document records provenance. Component notices retain their own terms; this
 |---|---|---|
 | StarArm102 → Lumos integration | [VincentHSS/stararm102-lumos-lerobot](https://github.com/VincentHSS/stararm102-lumos-lerobot) · base `454979c` | LeRobot adapters and paired teleoperation extended by this project / 遥操作与适配器，含本项目扩展 |
 | Earlier StarArm feedback architecture | [VincentHSS/stararm-b601-rs-feedback](https://github.com/VincentHSS/stararm-b601-rs-feedback) | Architectural reference / 整臂剩余力矩阻尼架构参考 |
-| Lumos StarTouch SDK | [lumos-open/startouch_sdk](https://github.com/lumos-open/startouch_sdk/tree/040412542c0b6b6fd2bb6dd652c0de6c666631be) | Compatibility tools, range correction source, constructor fixture; no SDK binaries / 兼容工具、量程修正源码及构造函数原文，不含 SDK 二进制 |
+| Lumos StarTouch SDK | [lumos-open/startouch_sdk](https://github.com/lumos-open/startouch_sdk/tree/040412542c0b6b6fd2bb6dd652c0de6c666631be) | Compatibility tools and range correction source; SDK source packages and binaries excluded / 兼容工具及量程修正源码，不附 SDK 源码包或二进制 |
 | LeRobot | [huggingface/lerobot](https://github.com/huggingface/lerobot/tree/3991580a5673f5f0219a4e8835a5f973eeccf9a7) | External dependency / 外部依赖 |
 | LumosTouch V3 display geometry | [VincentHSS/Star-Arm-102-Web-ACT](https://github.com/VincentHSS/Star-Arm-102-Web-ACT/tree/445f46f8756d9b826b17687dbdbb0c439537efcd/Browser_SDK/assets/urdf/fl-v3) | URDF/STL display resources and source records / URDF、STL 显示资源与来源记录 |
 | Three.js r169 | [mrdoob/three.js](https://github.com/mrdoob/three.js/tree/r169) | Local module and MIT notice / 本地模块及 MIT 声明 |
 | Lucide | [lucide-icons/lucide](https://github.com/lucide-icons/lucide) | Local SVG icons and ISC notice / 本地 SVG 图标及 ISC 声明 |
 
-The SDK fixture [sdk_0404125_pybind_constructor.cpp](../tests/fixtures/sdk_0404125_pybind_constructor.cpp) retains byte-exact upstream content for a fixed-hash patch regression. Paths in upstream comments are not distributed machine configuration.
+Exact constructor-patch regression tests require a user-supplied, authorized local SDK source file through `LUMOS_SDK_TEST_SOURCE`. This public source package does not include the full upstream pybind file. The tests still check the pinned source hashes when that optional input is provided.
 
-SDK fixture 保留上游原文，供固定哈希补丁回归；其中上游注释路径并非本机配置。
+构造器补丁的精确回归测试通过 `LUMOS_SDK_TEST_SOURCE` 读取用户本地有权使用的 SDK 源文件。本公开源码包不附完整上游 pybind 文件；提供该可选输入时仍校验固定源码哈希，不能借此放宽 SDK 绑定检查。
 
 Detailed notices / 详细声明：
 

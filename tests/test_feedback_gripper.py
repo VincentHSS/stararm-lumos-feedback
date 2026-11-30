@@ -18,6 +18,10 @@ from stararm_lumos_feedback.runtime import Session
 from stararm_lumos_feedback.transport import CanMonitor
 
 
+# Synthetic closed-end fixture, independent of any device's calibration.
+SYNTHETIC_CLOSED_CODE = 0x8006
+
+
 class GeometryTests(unittest.TestCase):
     def test_native_sdk_reference_positions_are_nonlinear(self):
         # Native pure-converter reference values, without ArmController construction.
@@ -91,8 +95,8 @@ class TransformTests(FixtureCase):
         profile = self.profile
         lower = profile.gripper.motor_open_rad - profile.gripper_transform["motor_margin_rad"]
         upper = profile.gripper.motor_closed_rad + profile.gripper_transform["motor_margin_rad"]
-        observed = (0x8008 / 65535 * 2 - 1) * 12.5
-        self.assertAlmostEqual(observed, 0.003242542153, places=12)
+        observed = (SYNTHETIC_CLOSED_CODE / 65535 * 2 - 1) * profile.axes[6]["p_max"]
+        self.assertGreater(observed, upper)
         before = deepcopy((profile.axes, profile.gripper_transform))
         with self.assertRaises(GripperMotorError) as raised:
             profile.check_gripper_motor(observed, 0)
@@ -104,7 +108,7 @@ class TransformTests(FixtureCase):
         self.assertEqual(error.detail["raw_position_rad"], observed)
         self.assertEqual(error.detail["allowed_min_rad"], lower)
         self.assertEqual(error.detail["allowed_max_rad"], upper)
-        self.assertIn("actual 0.00324254215305 rad", str(error))
+        self.assertIn(f"actual {observed:.12g} rad", str(error))
         self.assertIn("allowed [", str(error))
         self.assertEqual((profile.axes, profile.gripper_transform), before)
 
@@ -241,7 +245,7 @@ class ClosedObservationTests(FixtureCase):
         data["gripper_transform"]["motor_margin_rad"] = 4 * 2 * p_max / 65535
         if include:
             data["commissioning"]["gripper_closed_observation"] = (
-                dict(operator_confirmed_closed=True, raw_position_code=0x8008)
+                dict(operator_confirmed_closed=True, raw_position_code=SYNTHETIC_CLOSED_CODE)
                 if observation is None else observation
             )
         self.profile.path.write_text(json.dumps(data))
@@ -254,22 +258,22 @@ class ClosedObservationTests(FixtureCase):
     def test_no_observation_keeps_the_original_guard_in_all_profiles(self):
         self.assertEqual(self.profile.gripper_closed_reference_rad, 0)
         with self.assertRaises(GripperMotorError):
-            self.profile.check_gripper_motor(self.motor(0x8008), 0)
+            self.profile.check_gripper_motor(self.motor(SYNTHETIC_CLOSED_CODE), 0)
         for mode in ("inspect", "follow", "monitor"):
             with self.subTest(mode=mode):
                 profile = self.engineering(include=False, purpose=mode)
                 self.assertEqual(profile.gripper_closed_reference_rad, 0)
                 with self.assertRaises(GripperMotorError):
-                    profile.check_gripper_motor(self.motor(0x8008), 0)
+                    profile.check_gripper_motor(self.motor(SYNTHETIC_CLOSED_CODE), 0)
 
     def test_confirmed_observation_accepts_only_the_small_closed_extension(self):
         for mode in ("inspect", "follow", "monitor"):
             with self.subTest(mode=mode):
                 profile = self.engineering(purpose=mode)
-                self.assertEqual(profile.gripper_closed_reference_rad, self.motor(0x8008))
-                profile.check_gripper_motor(self.motor(0x8008), 0)
-                profile.check_gripper_motor(self.motor(0x800C), 0)
-                for motor in (self.motor(0x800D), 0.02, -1.3):
+                self.assertEqual(profile.gripper_closed_reference_rad, self.motor(SYNTHETIC_CLOSED_CODE))
+                profile.check_gripper_motor(self.motor(SYNTHETIC_CLOSED_CODE), 0)
+                profile.check_gripper_motor(self.motor(SYNTHETIC_CLOSED_CODE + 4), 0)
+                for motor in (self.motor(SYNTHETIC_CLOSED_CODE + 5), 0.02, -1.3):
                     with self.subTest(motor=motor), self.assertRaises(GripperMotorError) as raised:
                         profile.check_gripper_motor(motor, 0)
                     self.assertEqual(raised.exception.code, "gripper_motor_range")
@@ -282,7 +286,7 @@ class ClosedObservationTests(FixtureCase):
         margin = profile.gripper_transform["motor_margin_rad"]
         lower = profile.gripper.motor_open_rad - margin
         upper = profile.gripper_closed_reference_rad + margin
-        self.assertAlmostEqual(upper, 0.00476844434271762, places=16)
+        self.assertAlmostEqual(upper, self.motor(SYNTHETIC_CLOSED_CODE) + 4 * 25 / 65535, places=16)
         for position in (lower, upper):
             profile.check_gripper_motor(position, 0)
         for position in (math.nextafter(lower, -math.inf), math.nextafter(upper, math.inf)):
@@ -291,23 +295,24 @@ class ClosedObservationTests(FixtureCase):
             self.assertEqual(raised.exception.detail["allowed_min_rad"], lower)
             self.assertEqual(raised.exception.detail["allowed_max_rad"], upper)
         with self.assertRaises(GripperMotorError) as raised:
-            profile.check_gripper_motor(self.motor(0x8008), 11)
+            profile.check_gripper_motor(self.motor(SYNTHETIC_CLOSED_CODE), 11)
         self.assertEqual(raised.exception.code, "gripper_motor_velocity")
 
     def test_observation_object_has_strict_fields_confirmation_and_raw_code_types(self):
         invalid = (
             [], True, "confirmed", {},
             {"operator_confirmed_closed": True},
-            {"raw_position_code": 0x8008},
-            {"operator_confirmed_closed": True, "raw_position_code": 0x8008, "offset": 0},
+            {"raw_position_code": SYNTHETIC_CLOSED_CODE},
+            {"operator_confirmed_closed": True, "raw_position_code": SYNTHETIC_CLOSED_CODE, "offset": 0},
         )
         for observation in invalid:
             with self.subTest(observation=observation), self.assertRaises(ValueError):
                 self.engineering(observation)
         for confirmed in (False, 0, 1, "true", None, [], {}):
             with self.subTest(confirmed=confirmed), self.assertRaises(ValueError):
-                self.engineering(dict(operator_confirmed_closed=confirmed, raw_position_code=0x8008))
-        for code in (True, False, 32776.0, "32776", None, -1, 65536, math.nan, math.inf):
+                self.engineering(dict(operator_confirmed_closed=confirmed, raw_position_code=SYNTHETIC_CLOSED_CODE))
+        for code in (True, False, float(SYNTHETIC_CLOSED_CODE), str(SYNTHETIC_CLOSED_CODE),
+                     None, -1, 65536, math.nan, math.inf):
             with self.subTest(code=code), self.assertRaises(ValueError):
                 self.engineering(dict(operator_confirmed_closed=True, raw_position_code=code))
         # An explicit null object is invalid too; the helper's None means its default object.
@@ -319,7 +324,7 @@ class ClosedObservationTests(FixtureCase):
 
     def test_reference_is_decoded_with_axis7_pmax_and_has_a_16_lsb_software_limit(self):
         profile = self.engineering(p_max=6.25)
-        self.assertEqual(profile.gripper_closed_reference_rad, self.motor(0x8008, 6.25))
+        self.assertEqual(profile.gripper_closed_reference_rad, self.motor(SYNTHETIC_CLOSED_CODE, 6.25))
         observation = dict(operator_confirmed_closed=True, raw_position_code=0x800F)
         profile = self.engineering(observation)
         self.assertLess(profile.gripper_closed_reference_rad, 16 * 25 / 65535)
@@ -332,7 +337,7 @@ class ClosedObservationTests(FixtureCase):
             self.engineering(purpose="run")
         data = deepcopy(self.profile.data)
         data["commissioning"] = dict(
-            gripper_closed_observation=dict(operator_confirmed_closed=True, raw_position_code=0x8008)
+            gripper_closed_observation=dict(operator_confirmed_closed=True, raw_position_code=SYNTHETIC_CLOSED_CODE)
         )
         self.profile.path.write_text(json.dumps(data))
         for mode in ("inspect", "follow", "monitor", "run"):
@@ -345,16 +350,16 @@ class ClosedObservationTests(FixtureCase):
         original_axes = deepcopy(self.profile.axes)
         profile = self.engineering()
         self.assertEqual(profile.axes, original_axes)
-        for motor in (-1.257153, -0.9, -0.7014613048553252, -0.1, 0, self.motor(0x8008)):
+        for motor in (-1.257153, -0.9, -0.7014613048553252, -0.1, 0, self.motor(SYNTHETIC_CLOSED_CODE)):
             with self.subTest(motor=motor):
                 self.assertEqual(profile.to_sdk(6, motor), self.profile.to_sdk(6, motor))
                 self.assertEqual(profile.to_velocity(6, motor, 2), self.profile.to_velocity(6, motor, 2))
-        self.assertAlmostEqual(profile.to_sdk(6, self.motor(0x8008)), 0, places=14)
+        self.assertAlmostEqual(profile.to_sdk(6, self.motor(SYNTHETIC_CLOSED_CODE)), 0, places=14)
         self.assertEqual(calibration.read_bytes(), before)
         binding = self.root / "closed-observation.binding.json"
         binding.write_text(json.dumps(profile.binding()))
         profile.verify(binding)
-        changed = self.engineering(dict(operator_confirmed_closed=True, raw_position_code=0x8009))
+        changed = self.engineering(dict(operator_confirmed_closed=True, raw_position_code=SYNTHETIC_CLOSED_CODE + 1))
         with self.assertRaisesRegex(ValueError, "Binding changed"):
             changed.verify(binding)
         self.assertEqual(calibration.read_bytes(), before)
@@ -365,12 +370,12 @@ class ClosedObservationTests(FixtureCase):
         monitor = LiveMonitor(profile)
         session = Session(profile, robot, None, Caps(), monitor=monitor)
         state = robot.arm.get_gripper_state()
-        state.motor_position_rad = self.motor(0x8008)
+        state.motor_position_rad = self.motor(SYNTHETIC_CLOSED_CODE)
         state.distance_m = 0
         robot.arm.get_gripper_state = lambda: state
         with patch("stararm_lumos_feedback.runtime.time.monotonic", return_value=10):
             samples = list(monitor.snapshot())
-            samples[6] = replace(samples[6], q=0, motor_position=self.motor(0x8008))
+            samples[6] = replace(samples[6], q=0, motor_position=self.motor(SYNTHETIC_CLOSED_CODE))
             session.check_sdk(samples)
             state.motor_position_rad = -0.04
             with self.assertRaisesRegex(RuntimeError, "raw motor coordinates disagree"):

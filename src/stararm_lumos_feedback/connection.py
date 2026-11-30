@@ -7,7 +7,7 @@ binding. Motion applies the selected startup policy before motor enabling.
 import threading
 
 from .button_board import ButtonBoard
-from .config import Profile, SDKMotorRangeError, native_motor_range_mismatches
+from .config import Profile, SDKMotorRangeError, native_button_startup_required, native_motor_range_mismatches
 
 
 class InspectionConnection:
@@ -24,6 +24,16 @@ class InspectionConnection:
         self.error_diagnostics = None
         self._baseline_recapture_status = dict(state="idle", reason="not_requested")
         self._can_recapture_baseline = False
+        self._diagnostic_hold_status = dict(state="inactive", reason="not_requested", arm_target_sdk_rad=None)
+        self.threshold_mode = (getattr(profile, "experimental_damping", None) or {}).get(
+            "threshold_mode", "startup_reference",
+        )
+        self.dynamics_observer = (getattr(profile, "experimental_damping", None) or {}).get(
+            "dynamics_observer", "filtered_acceleration",
+        )
+        self.native_button_startup_required = native_button_startup_required(
+            getattr(profile, "experimental_damping", None) or {},
+        )
         self.button_board = ButtonBoard(profile, button_settings)
         self.publish("connection_idle", clear=True)
 
@@ -62,6 +72,7 @@ class InspectionConnection:
             recapture_active = (
                 running and self.state == "active" and self.mode == "experiment"
                 and not self.closed and not self.cancel.is_set()
+                and self.threshold_mode != "fixed"
             )
             result = dict(
                 state=self.state,
@@ -79,7 +90,12 @@ class InspectionConnection:
                 can_start=not running and not self.closed,
                 can_stop=running and self.state != "stopping",
                 can_recapture_baseline=bool(recapture_active and self._can_recapture_baseline),
-                baseline_recapture=dict(self._baseline_recapture_status),
+                threshold_mode=self.threshold_mode,
+                fixed_threshold_trial_axes=list(getattr(self.profile, "fixed_threshold_trial_axes", (False,) * 7)),
+                dynamics_observer=self.dynamics_observer,
+                native_button_startup_required=self.native_button_startup_required,
+                baseline_recapture=dict(self._baseline_recapture_status, threshold_mode=self.threshold_mode),
+                diagnostic_target_hold=dict(self._diagnostic_hold_status),
                 button_board=dict(**self.button_board.get(), can_change=self._can_change_button()),
             )
         # Session readiness is published as primitives. Even a caller holding
@@ -90,6 +106,8 @@ class InspectionConnection:
         from .runtime import BaselineRecaptureError
 
         with self.lock:
+            if self.threshold_mode == "fixed":
+                raise BaselineRecaptureError("fixed_threshold_baseline_not_used")
             if (
                 self.closed or self.cancel.is_set() or self.state != "active" or self.mode != "experiment"
                 or self.worker is None or not self.worker.is_alive() or self.observer is None
@@ -108,6 +126,34 @@ class InspectionConnection:
             self._can_recapture_baseline = False
         return self.status()
 
+    def request_diagnostic_hold(self, enabled):
+        from .runtime import DiagnosticHoldError
+
+        if type(enabled) is not bool:
+            raise ValueError("Diagnostic target hold requires a boolean enabled setting")
+        with self.lock:
+            if (
+                self.closed or self.cancel.is_set() or self.state != "active" or self.mode != "experiment"
+                or self.threshold_mode != "fixed"
+                or self.worker is None or not self.worker.is_alive() or self.observer is None
+                or not callable(getattr(self.observer, "request_diagnostic_hold", None))
+            ):
+                raise DiagnosticHoldError("active_fixed_experiment_required")
+            session = self.observer
+            previous_status = self._diagnostic_hold_status
+        # A Session may publish while holding its own diagnostic lock. Never
+        # acquire that lock while holding the connection/publication lock.
+        queued = session.request_diagnostic_hold(enabled)
+        with self.lock:
+            if (
+                self.closed or self.cancel.is_set() or self.state != "active"
+                or self.observer is not session or self.worker is None or not self.worker.is_alive()
+            ):
+                raise DiagnosticHoldError("active_fixed_experiment_required")
+            if self._diagnostic_hold_status is previous_status:
+                self._diagnostic_hold_status = dict(queued)
+        return self.status()
+
     def _can_change_button(self):
         return (
             not self.closed
@@ -121,6 +167,25 @@ class InspectionConnection:
                 raise RuntimeError("Stop the hardware session completely before changing the button board setting")
             self.button_board.set(enabled)
         return self.status()
+
+    def tuning_status(self):
+        from .tuning import describe
+
+        with self.lock:
+            editable = self.state in ("idle", "stopped", "error") and self._can_change_button()
+            return describe(self.profile, editable=editable, reason="ready" if editable else "session_running")
+
+    def update_tuning(self, payload):
+        from .tuning import TuningConflict, describe, save_tuning
+
+        # The same lock owns starts and parameter writes. A stopped/error label
+        # alone is insufficient while the old worker is still cleaning up.
+        with self.lock:
+            if self.state not in ("idle", "stopped", "error") or not self._can_change_button():
+                raise TuningConflict("session_running", "Stop the hardware session before saving parameters")
+            profile = save_tuning(self.profile, self.binding, payload)
+            self.profile = self.dashboard.profile = profile
+            return describe(profile, editable=True, reason="ready")
 
     def available_modes(self):
         if self.motion_blocked or native_motor_range_mismatches(self.profile):
@@ -170,6 +235,7 @@ class InspectionConnection:
                 self.error_diagnostics = None
                 self._baseline_recapture_status = dict(state="idle", reason="not_requested")
                 self._can_recapture_baseline = False
+                self._diagnostic_hold_status = dict(state="inactive", reason="not_requested", arm_target_sdk_rad=None)
                 self.button_board.record(None)
                 self.publish("inspection_waiting" if mode == "inspect" else "starting", clear=True)
                 # Native motion/cleanup cannot be interrupted safely. A pending
@@ -232,6 +298,7 @@ class InspectionConnection:
         finally:
             with self.lock:
                 self.observer = None
+                self._diagnostic_hold_status = dict(state="inactive", reason="session_stopped", arm_target_sdk_rad=None)
                 if self.state != "error":
                     self.state = "stopped"
                     self.publish("inspection_stopped" if self.mode == "inspect" else "stopped")
@@ -250,6 +317,9 @@ class InspectionConnection:
                     if isinstance(recapture, dict):
                         connection._baseline_recapture_status = dict(recapture)
                     connection._can_recapture_baseline = state.get("can_recapture_baseline") is True
+                    diagnostic_hold = state.get("diagnostic_target_hold")
+                    if isinstance(diagnostic_hold, dict):
+                        connection._diagnostic_hold_status = dict(diagnostic_hold)
                     if state.get("status") in ("active", "leader_gap"):
                         if connection.cancel.is_set():
                             state.update(status="stopped", requested_mw=[None] * 7, hold_requested=[None] * 7)

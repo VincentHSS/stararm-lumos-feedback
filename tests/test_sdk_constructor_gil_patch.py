@@ -1,9 +1,11 @@
-"""Exact SDK source patch plus compiled, device-free constructor semantics.
+"""Optional local SDK patch tests plus device-free constructor semantics.
 
-The fixture is the byte-exact pybind source at SDK commit
-040412542c0b6b6fd2bb6dd652c0de6c666631be. Native tests extract its actual constructor
-lambda, with/without the patch, into a fake controller. They never load libstartouch
-or construct/connect a real hardware controller.
+Set LUMOS_SDK_TEST_SOURCE to an authorized local copy of the byte-exact original
+pybind source at SDK commit 040412542c0b6b6fd2bb6dd652c0de6c666631be. This source is
+not distributed in the public repository. Without it, both test classes skip.
+With it, the original full-file hashes and compiled constructor checks still run.
+Native tests extract the constructor lambda into a fake controller; they never
+load libstartouch or construct/connect a real hardware controller.
 """
 
 import contextlib
@@ -25,9 +27,15 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("sdk_gil_patcher", ROOT / "tools/patch_sdk_constructor_gil.py")
 patcher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(patcher)
-ORIGINAL = (Path(__file__).parent / "fixtures/sdk_0404125_pybind_constructor.cpp").read_bytes()
+SDK_TEST_SOURCE = os.environ.get("LUMOS_SDK_TEST_SOURCE")
+ORIGINAL = Path(SDK_TEST_SOURCE).expanduser().read_bytes() if SDK_TEST_SOURCE else None
+SDK_SOURCE_SKIP = (
+    "Private SDK source is not distributed; set LUMOS_SDK_TEST_SOURCE to an "
+    "authorized local byte-exact original pybind source to run these tests"
+)
 
 
+@unittest.skipUnless(SDK_TEST_SOURCE, SDK_SOURCE_SKIP)
 class SDKConstructorPatchTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -113,6 +121,7 @@ class SDKConstructorPatchTests(unittest.TestCase):
         self.assertEqual(set(self.source.parent.iterdir()), {self.source})
 
 
+@unittest.skipUnless(SDK_TEST_SOURCE, SDK_SOURCE_SKIP)
 class SDKConstructorNativeSemanticsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

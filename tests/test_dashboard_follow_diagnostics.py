@@ -111,7 +111,8 @@ async function main(){
     run('state.experimental.state="active";state.leader_controlled=true;render()');
     for(let i=0;i<7;i++)assert.equal(text("rows",i,8),"Release requested");
     run('state.status="stopped";state.telemetry_fresh=false;render()');
-    assert.ok(nodes.get("experimentalStatus").textContent.includes("Last reported experiment state (updates stopped)"),"Stopped output was still presented as a live experiment state");
+    assert.ok(nodes.get("experimentalStatus").textContent.includes("Stopped"),"Stopped output was still presented as a live experiment state");
+    assert.ok(!nodes.get("experimentalStatus").textContent.includes("Last reported"));
   }else if(scenario==="confirmed_caps"){
     run(`
       state.mode="experiment";state.status="active";state.telemetry_fresh=true;stateReceivedAt=nowMs();
@@ -132,7 +133,6 @@ async function main(){
     assert.ok(nodes.get("experimentalCaps").textContent.includes("J2 1000.00"));
     assert.ok(nodes.get("experimentalCaps").textContent.includes("J3 0.00"));
     assert.ok(nodes.get("experimentalCaps").textContent.includes("夹爪 1200.00"));
-    assert.ok(nodes.get("powerNote").textContent.includes("各轴可调 0–1500 mW"));
     assert.ok(!nodes.get("status").textContent.includes("200"));
     assert.ok(!run('copy.zh.experimentNote').includes("200"));
     assert.ok(nodes.get("experimentalRise").textContent.includes("J4 —"),"Missing effective rates were inferred from policy");
@@ -156,7 +156,6 @@ async function main(){
     assert.ok(nodes.get("experimentalStatus").textContent.includes("None; common/axis caps apply"));
     assert.ok(nodes.get("experimentalRise").textContent.includes("Current axis rise rates: J1 6000.00"));
     assert.ok(nodes.get("experimentalRise").textContent.includes("Gripper —"));
-    assert.ok(nodes.get("powerNote").textContent.includes("each axis from 0–1500 mW"));
     assert.ok(!run('copy.en.experimentNote').includes("200"));
     assert.equal(JSON.stringify(run('Object.keys(copy.zh).sort()')),JSON.stringify(run('Object.keys(copy.en).sort()')));
     run('delete state.experimental.ceiling_mw;render()');

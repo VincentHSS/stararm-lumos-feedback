@@ -1,15 +1,15 @@
 {
-  "version": "0.6.31",
+  "version": "0.6.39",
   "format": "source",
   "hardware_validated": false,
   "files": [
     {
       "path": ".gitignore",
-      "sha256": "e43b34f919c07a21b17e44fed357e3e88fdb7186d35b20444ccba2df3cae56d2"
+      "sha256": "149fd39baa48a0d340b86b31d611dad038ae1fe80ecd3d81f941c054bc83dbff"
     },
     {
       "path": "README.md",
-      "sha256": "692677c484a87a086d234b258da5467f7993037a74840d4cc610896ab9c384cc"
+      "sha256": "da37e43dc9e4c83d946d36bd80b5b951424527f709f7b51d4c69d9ca38b9b49e"
     },
     {
       "path": "README_STANDALONE.md",
@@ -17,35 +17,51 @@
     },
     {
       "path": "VALIDATION.md",
-      "sha256": "0712de0b81354776eb6bb82ddc9c7208efcb2eebd3e7c3b3f965e6c8447e69f5"
+      "sha256": "e75a6a1fe18fe2c3668a8f2dda053e5419f450bf8073750c36bbb6ded481645f"
     },
     {
       "path": "configs/example.json",
       "sha256": "685c100b96e60fde4d4b7cf052689d984413f4cba262b1a165d8af6d1948aa05"
     },
     {
+      "path": "docs/INSTALL_V1.md",
+      "sha256": "d46d7638276a37b928039601fc93e31c98773902383a62ac6c1f8dd04100733e"
+    },
+    {
       "path": "docs/STARTUP_zh-CN.md",
-      "sha256": "3ed201a65f26a35ac4dd37b641803070b5e54a6185a1afa56a73ef264c75c083"
+      "sha256": "0fb2bbfd74f222f1e646a696f9d8782ef776294f5e151aa8012340193ffc3b42"
     },
     {
       "path": "docs/THIRD_PARTY.md",
-      "sha256": "de413be56b5f1b054884363f495c0b9a0d0c84d272141c76c6c6a77ce8b02484"
+      "sha256": "0937c95aa01da4c3add65de8449ecc7b1fb606168dd61027ca6b9fc6336f7a83"
+    },
+    {
+      "path": "docs/USAGE_V1.md",
+      "sha256": "52c59ff1d76a32bd280966cc135ff3056db62e35816a676ddb65e7fb462c4172"
+    },
+    {
+      "path": "docs/b601-review.md",
+      "sha256": "d680a8cfd632688697d8dcce8b6e609d232e1f934cc8be0d9cd9032455562670"
     },
     {
       "path": "docs/feedback.md",
-      "sha256": "d23273335e5c60d5d1651e3d7af9a9e986e791c33cff95316f997dd3bafe045e"
+      "sha256": "c04076371b87973d129687d3d9beb78920728232da145b53cea8465c1f82b947"
     },
     {
       "path": "docs/feedback.zh.md",
-      "sha256": "564de8fd01496f374c5a414dbc6a6b98b12e389afb5e99e477edd975a292ec37"
+      "sha256": "9f805c884e89059a7b6ec62d63423a09cade52f11d0d63f7f7b6c45259dd2347"
     },
     {
       "path": "docs/hardware.md",
-      "sha256": "e968b08ccc97050e4b97ad67b5a493ad8f48e5b1f4e9405c8983345159467678"
+      "sha256": "e05f5ad33a12623bce1c9948df8ab00790b66ddac9b58957e22e1865fedcf877"
     },
     {
       "path": "docs/hardware.zh.md",
-      "sha256": "7404658547c5c449505b8c757d69fcdd35bf43cff3eb57fdda66367312c4e848"
+      "sha256": "829d833b9384226f8064f967dff7bda92c9e1c1617ad199356a3a0fc5216940d"
+    },
+    {
+      "path": "docs/observer-comparison.md",
+      "sha256": "1a894c12bd7a3df84f879bcc75edcf4c38509aa86f5db0aaff1fffc5d6cc494e"
     },
     {
       "path": "docs/sdk-startup-review.md",
@@ -53,11 +69,11 @@
     },
     {
       "path": "docs/stararm102-lumos.md",
-      "sha256": "4b64e4213b6f5ac1f645eb5a57414ff7dd7ea352406b8f4bd2bd50e49675da66"
+      "sha256": "9b163669a4a9cfcb2e92cbaad0c9b0a74f417af53d9cd73794d9d79afc375532"
     },
     {
       "path": "pyproject.toml",
-      "sha256": "40515f41097c7b6536170c1aac2e90339d4e96881c2d3f8c71f4bcc985f31ff8"
+      "sha256": "0eaf4d07745aec36f4caf48cb13f1e3025c9f4271f08d433ed4b02d4da727637"
     },
     {
       "path": "scripts/install_lerobot_ubuntu.sh",
@@ -81,7 +97,7 @@
     },
     {
       "path": "src/lerobot_robot_lumos_stararm102/button_protocol.py",
-      "sha256": "052dff5541ae8d3203c4888d35ceb6d6e04499fcc3186e8132af0e1b05db5137"
+      "sha256": "2190771633b10271050e57738efd219746bf1afe0723949e7a309055c02148da"
     },
     {
       "path": "src/lerobot_robot_lumos_stararm102/cli.py",
@@ -93,7 +109,7 @@
     },
     {
       "path": "src/lerobot_robot_lumos_stararm102/config.py",
-      "sha256": "581628475c25d9d49af809bcc1625b6af6cc3fa7e0b3012cb18cb54f180eeb26"
+      "sha256": "6e12162242164c2326da2beac52e8fa8f02a82346c29aa66d4daedc11a9d7708"
     },
     {
       "path": "src/lerobot_robot_lumos_stararm102/gripper_control.py",
@@ -105,11 +121,15 @@
     },
     {
       "path": "src/lerobot_robot_lumos_stararm102/stararm102.py",
-      "sha256": "251efc79a7d91e455494e6cb1641df068d002a2dffb3668d1eaac064f1682b74"
+      "sha256": "ede356a7115a977c69f264a0659a74f779db353a74386667dafa808c6b0f6a24"
     },
     {
       "path": "src/stararm_lumos_feedback/__init__.py",
-      "sha256": "94fda91b674de27fcdacbac70cdfe5032d4f8ed5d0e4cb04c27904c2bcf75f8e"
+      "sha256": "7cdd2cbd9587ed7f27e3a8c96bf34c73ac404c8bd3e4dc38b6ddbed1ad0bce2f"
+    },
+    {
+      "path": "src/stararm_lumos_feedback/aligned_dynamics.py",
+      "sha256": "50231869bf6868f3577fd07eafc61a48a71b3cdb0448564ef68dcd942cb14fcb"
     },
     {
       "path": "src/stararm_lumos_feedback/baseline.py",
@@ -129,11 +149,11 @@
     },
     {
       "path": "src/stararm_lumos_feedback/config.py",
-      "sha256": "101f354c1312e455b9835b796ed870488af804fba475bd64381b1b09e417f004"
+      "sha256": "ceac0412425e5517cf76057b261c4a1ee700fd05f6fedf3c2388ffd6dd50a0c3"
     },
     {
       "path": "src/stararm_lumos_feedback/connection.py",
-      "sha256": "578f4e1766e8f46f2701e35e4b8cf649a634a8a0fcc7033c6cf7cc7343cff8f5"
+      "sha256": "2f99a43b28a45ff25bd803d66f9e911d483eb60e828b0300daadf489a94c5720"
     },
     {
       "path": "src/stararm_lumos_feedback/control.py",
@@ -141,11 +161,11 @@
     },
     {
       "path": "src/stararm_lumos_feedback/dashboard.py",
-      "sha256": "6f5d01ced7803fb826d95a20057739e2e8c50a983a55205ffc270e8f45439e70"
+      "sha256": "981b6bcf707341aba310470c944f98317a291a71488f4d90ba43ac65afb45d70"
     },
     {
       "path": "src/stararm_lumos_feedback/experimental.py",
-      "sha256": "da1f9edff52d99408e6600fb53f01bf107cc63a6f2f66b6ba7d486e180d93f78"
+      "sha256": "1126dc954a2921333ad43d9282f98578dbf0dedb5282bf6e98604226af66dbb0"
     },
     {
       "path": "src/stararm_lumos_feedback/gripper.py",
@@ -177,7 +197,7 @@
     },
     {
       "path": "src/stararm_lumos_feedback/runtime.py",
-      "sha256": "db6416f4a60e813d1971fc7a9f3b07aa671790f2b04732382b38cf50fcc4b6ab"
+      "sha256": "c59867f65cfae19e57df660a1b3a0591207f566b39516eb471f60b99c7d88f37"
     },
     {
       "path": "src/stararm_lumos_feedback/startup.py",
@@ -185,7 +205,11 @@
     },
     {
       "path": "src/stararm_lumos_feedback/transport.py",
-      "sha256": "c2dcc794f6897a99e2f42b71b11eb7bc36385c9b7e912379dfd3f16565ad9d4f"
+      "sha256": "b86f0294acb59929170eba96cb5257172436df1a4008769752f25f2de19285f4"
+    },
+    {
+      "path": "src/stararm_lumos_feedback/tuning.py",
+      "sha256": "6caaa6dffac0e10f5e289443634427f2c7338fb926bf58bf2533c41283792156"
     },
     {
       "path": "src/stararm_lumos_feedback/visualization.py",
@@ -193,7 +217,7 @@
     },
     {
       "path": "src/stararm_lumos_feedback/web/app.js",
-      "sha256": "92a1256367c6ac8ac7f2d8a7c04f95cd58293071af19569d3ce7ee684992706a"
+      "sha256": "35326a47b90b6b17c818759bd0452002267abfdcbb67c5a205608a56beb7c687"
     },
     {
       "path": "src/stararm_lumos_feedback/web/icons/LICENSE.txt",
@@ -214,6 +238,10 @@
     {
       "path": "src/stararm_lumos_feedback/web/icons/cube.svg",
       "sha256": "b758afcbd8264890d7d03c2913c02f4a0563ef5e09e4e27de762465d04d4e45c"
+    },
+    {
+      "path": "src/stararm_lumos_feedback/web/icons/fashionstar.svg",
+      "sha256": "25ca4bf4d43a1e96f29a9c326866e609cf243d6d50479a6fc30da88af6b85bb1"
     },
     {
       "path": "src/stararm_lumos_feedback/web/icons/language.svg",
@@ -237,7 +265,7 @@
     },
     {
       "path": "src/stararm_lumos_feedback/web/index.html",
-      "sha256": "6748bd49d516254809310cd7846e894b3b8207f31d3d385f6c884f1f40818845"
+      "sha256": "1dc8ee5737d002273775e34c984dbccddeb694924bfe135ac7d1d4c6c92844f4"
     },
     {
       "path": "src/stararm_lumos_feedback/web/models/lumos-touch-v3/NOTICE.txt",
@@ -293,7 +321,7 @@
     },
     {
       "path": "src/stararm_lumos_feedback/web/style.css",
-      "sha256": "fb0a5ce62c961ec78c39c987da173c7bdd92f50b0850f145ce316e8afa1187a5"
+      "sha256": "da622f176f2653211abbdf8e1f0eeb22ed7b5f3adf9eb73bebc29b94ab06040c"
     },
     {
       "path": "src/stararm_lumos_feedback/web/vendor/NOTICE.txt",
@@ -304,12 +332,24 @@
       "sha256": "f7cee3c7533449a1505cc12cb5128b89e3d4fd3d7ea62b05f9f5464a217472ee"
     },
     {
-      "path": "src/stararm_lumos_feedback/web/viewer.js",
-      "sha256": "86108eb3ab7b89d527de3a11e46a6176a970f628f08b2c6f07442bf6533895c7"
+      "path": "src/stararm_lumos_feedback/web/viewer.css",
+      "sha256": "49e56b57d9ba79978f61fe247111c881c0cbc7517010fb70f409abb58a354e51"
     },
     {
-      "path": "tests/fixtures/sdk_0404125_pybind_constructor.cpp",
-      "sha256": "4ef7e78924aaa2b13eb5cf8dc8c93a9903724b2910f2ccaf6f21f8f318aee9fe"
+      "path": "src/stararm_lumos_feedback/web/viewer.js",
+      "sha256": "aa9aaf314a60758e5d65be49fd283837955d02f0c26c38459f23a3ec85fe76ba"
+    },
+    {
+      "path": "tests/test_aligned_dynamics.py",
+      "sha256": "22d7d647d0d306c96c4f0deefcd6e744d3ebfd1a868c5cc75fb77191130d9c6a"
+    },
+    {
+      "path": "tests/test_aligned_experiment.py",
+      "sha256": "f53de92f24bfe7fbec4018d066e35b09e74d375a7fa0110f2e5b84b08ba1f689"
+    },
+    {
+      "path": "tests/test_aligned_observer_tool.py",
+      "sha256": "0a0de93451498dd1122964c58c5c156d5bb9ecf75d13c5ea527faa8f8376f79c"
     },
     {
       "path": "tests/test_commissioning_defaults.py",
@@ -317,15 +357,15 @@
     },
     {
       "path": "tests/test_dashboard_commissioning.py",
-      "sha256": "3e1dae0249d1543067b207e09a31c125c9219b40fd37c3f0af638769432009a4"
+      "sha256": "22f1b39631a5b1c0a6bad8ae1771238731b706fd75a34894bfaaeb8eaa41e2b0"
     },
     {
       "path": "tests/test_dashboard_follow_diagnostics.py",
-      "sha256": "32ec07ce710e2343dabe05efd1617f8e3bba4b6faa45f55e951ce0b46dfcc229"
+      "sha256": "e6e72eb76ba8544157f9312dc2ec3d15c7c5232a60f517e4614455e45973578f"
     },
     {
       "path": "tests/test_dashboard_model.py",
-      "sha256": "2aca3ecac153c8f09330cd2dde82a3fc636a7e749612a145e6147c1576daf18e"
+      "sha256": "9fff1a1cd8a062b737431a81f84635563e45642b98bf6499123b7e0cf688c0b5"
     },
     {
       "path": "tests/test_dashboard_pose_retention.py",
@@ -333,7 +373,27 @@
     },
     {
       "path": "tests/test_dashboard_startup_preferences.py",
-      "sha256": "7507a30f75edccb1f45b7c711e8c500b2dec4f95b3ebd5f8b3bc5ce26e8ed9a6"
+      "sha256": "b03532a2253a19df8f7dec7c3339cf30b68cfbc3c82ecf57e63764a61dfead8e"
+    },
+    {
+      "path": "tests/test_dashboard_tuning.py",
+      "sha256": "f6eec691f7d166d83ba0434b9081e8d73626c31cf197a0f38f99c442225e625f"
+    },
+    {
+      "path": "tests/test_dashboard_tuning_ui.py",
+      "sha256": "1f2fbd950360639cea8f1171bfe439ecb36856e1728a29c874da2f05a8e16f02"
+    },
+    {
+      "path": "tests/test_diagnostic_target_hold.py",
+      "sha256": "2d1e815ddd85806b3dd5eedaf365e21c8406e0718a3f6cc4c091112b16495fba"
+    },
+    {
+      "path": "tests/test_diagnostic_target_hold_api.py",
+      "sha256": "e0e01744d3f5c98b2452a5763054b2d373103065053ca550f1245cf86113fe0e"
+    },
+    {
+      "path": "tests/test_dynamic_observer_comparison.py",
+      "sha256": "04da3aa6d3541b786f6a99ef34cbd3eda853a4c30c5c912ebae0d79a012e129b"
     },
     {
       "path": "tests/test_experimental_damping.py",
@@ -393,7 +453,7 @@
     },
     {
       "path": "tests/test_feedback_gripper.py",
-      "sha256": "abfd6c3103033efaceaf2011249918eac3ade69485d4f56d0176efccdb8ca129"
+      "sha256": "fd008cb363ae3fe88d43aa65a4754b5e633a8ef2a1a1806a3482ce28c107ba92"
     },
     {
       "path": "tests/test_feedback_inspection.py",
@@ -409,7 +469,7 @@
     },
     {
       "path": "tests/test_feedback_native_button.py",
-      "sha256": "f7a4408084ce1f94c1de68f77e82c7f3496676f4c01fb76e4dbb3a0bf9794f1b"
+      "sha256": "c2b7948a010f3f72a59eb3a9455550e455922bd48503987b9faa018fe821a6c4"
     },
     {
       "path": "tests/test_feedback_native_button_runtime.py",
@@ -456,12 +516,28 @@
       "sha256": "0b521368d4b038ace7aa986e5cb0a300c5cda28c40bcd113605c9c0c75242d73"
     },
     {
+      "path": "tests/test_fixed_threshold_damping.py",
+      "sha256": "64c7bb60524a2c4f38d948a610259f617f8e1c43e7adeddc6b81af8b504e3cbd"
+    },
+    {
+      "path": "tests/test_fixed_threshold_runtime.py",
+      "sha256": "01eea83e3ac30595f0668a7d8c1a5eb8f88fdaa6ba4f5c9cce9fd580e02d60d5"
+    },
+    {
+      "path": "tests/test_fixed_threshold_ui.py",
+      "sha256": "0685837715ea9d811c7b778f4cc939249a41b72bbb6fd901374f31e64130a457"
+    },
+    {
       "path": "tests/test_follow_control.py",
       "sha256": "31303082b9fa9d31523ae57b3788ed05c731b52d037e45779989a1a7fec9eecb"
     },
     {
       "path": "tests/test_gripper_follow_control.py",
       "sha256": "9cd39edb4f70e9a7903b6e28cca4203b13a26a4db9227cac856852e6dc25d10f"
+    },
+    {
+      "path": "tests/test_gripper_speed_limits.py",
+      "sha256": "9a84ca925b9e3d7ab711e272dea0aee9071648d9e2130ab9b3afee152ef522f0"
     },
     {
       "path": "tests/test_leader_filter_config.py",
@@ -485,19 +561,39 @@
     },
     {
       "path": "tests/test_sdk_constructor_gil_patch.py",
-      "sha256": "a6cb410327f1a6f43c3a8e46f8245be63298de313d1223312b8b8adb80757585"
+      "sha256": "bb5d10838763a496b2e9d6defdb25a32e7ea87aa9e683038183d9a4dd4edcf55"
     },
     {
       "path": "tests/test_sdk_motor_ranges_build.py",
       "sha256": "29d060d4d24c65b3b73f90dc259dd942d1f22404a5ec7be7be790e9867b1224e"
     },
     {
+      "path": "tests/test_unmeasured_trial_config.py",
+      "sha256": "d69d484bed068ae2adcf1b90080401aa789f792d18c587c82ba24cf11b22a4d5"
+    },
+    {
+      "path": "tests/test_unmeasured_trial_damping.py",
+      "sha256": "8a6531ddc1e11587c1903b126d92b8bcb2e1257160cdf7f553765c6dde3e8923"
+    },
+    {
       "path": "tests/test_viewer_presentation.py",
       "sha256": "319c16bf3a7d1a439d05cf5e8a3f210a8c8cefa51a0f3c10102da839bb2a400d"
     },
     {
+      "path": "tests/test_viewer_torque.py",
+      "sha256": "0709fda2010a347e797542514eca0c1d6162faff167ae120d2ddb53e156d18ff"
+    },
+    {
       "path": "tools/build_sdk_motor_ranges.py",
       "sha256": "72e926acbca8ac0342e1e29b23e6cee51fafc7619bccf86c64c90c63d95b4538"
+    },
+    {
+      "path": "tools/compare_aligned_observers.py",
+      "sha256": "47d31f10d20650c331d443fe4e8d9c7ed9d607c84f9fb7313cafb9c2c2db4fe6"
+    },
+    {
+      "path": "tools/compare_dynamic_observers.py",
+      "sha256": "0683077c9c4773f85f4d163f345b32692ab5d7577eb167469efefe2abe53501b"
     },
     {
       "path": "tools/export_feedback_source.py",

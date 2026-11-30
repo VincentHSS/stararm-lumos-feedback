@@ -8,6 +8,59 @@ const metal = color => new THREE.MeshStandardMaterial({ color, metalness: .58, r
 const Y = V([0, 1, 0]);
 const clockMs = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
+
+// Display only. Magnitude selects heat; the signed reading stays visible.
+// Missing or stale telemetry never becomes a zero-torque measurement.
+export function torqueVisual(value, fresh = false, scale = 5) {
+  if (!fresh || !Number.isFinite(value)) return {value: null, ratio: 0, color: "#92a29e", level: null};
+  const ratio = Math.min(1, Math.abs(value) / (Number.isFinite(scale) && scale > 0 ? scale : 5));
+  const colors = [[57, 120, 246], [214, 155, 53], [220, 77, 77]];
+  const segment = ratio < .5 ? 0 : 1, amount = segment === 0 ? ratio * 2 : (ratio - .5) * 2;
+  const color = "#" + colors[segment].map((channel, i) => Math.round(channel + (colors[segment + 1][i] - channel) * amount).toString(16).padStart(2, "0")).join("");
+  return {value, ratio, color, level: ratio < .5 ? "low" : ratio < .8 ? "medium" : "high"};
+}
+
+export function labelColumns(width, height, labelWidth, labelHeight) {
+  const positions = [];
+  for (const indices of [[0, 1, 2], [3, 4, 5, 6]]) {
+    const left = indices[0] === 0, minimum = Math.min(68, Math.max(8, height - labelHeight - 12));
+    const maximum = Math.max(minimum, height - 36 - labelHeight);
+    const gap = Math.min(labelHeight + 10, (maximum - minimum) / (indices.length - 1));
+    const start = minimum + (maximum - minimum - gap * (indices.length - 1)) / 2;
+    indices.forEach((index, row) => { positions[index] = {x: left ? 14 : width - labelWidth - 14, y: start + row * gap, left}; });
+  }
+  return positions;
+}
+
+
+// Clip a homogeneous line before perspective division. A visible floor grid
+// must not disappear merely because one endpoint lies behind the camera.
+export function clipProjectedLine(start, end, width, height) {
+  if (![start, end].every(value => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite))) return null;
+  let lower = 0, upper = 1;
+  for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
+    const a = start[3] + sign * start[axis], b = end[3] + sign * end[axis];
+    if (a < 0 && b < 0) return null;
+    if ((a < 0) !== (b < 0)) {
+      const crossing = a / (a - b);
+      if (a < 0) lower = Math.max(lower, crossing);
+      else upper = Math.min(upper, crossing);
+      if (lower > upper) return null;
+    }
+  }
+  const project = amount => {
+    const value = start.map((entry, index) => entry + (end[index] - entry) * amount);
+    return value[3] > 1e-9 ? [(value[0] / value[3] + 1) * width / 2, (1 - value[1] / value[3]) * height / 2] : null;
+  };
+  const a = project(lower), b = project(upper);
+  return a && b ? [a, b] : null;
+}
+
+const viewerCopy = {
+  zh: {metric:"力矩",measured:"实测力矩",residual:"剩余力矩",filtered:"剩余力矩（滤后）",metricLabel:"力矩显示",modelUnavailable:"模型补偿不可用",gripperMotor:"夹爪电机（不做六轴补偿）",scale:"颜色量程",axes:"坐标轴",labels:"标注",orbit:"拖动旋转 · 滚轮缩放",magnitude:"扭矩绝对值",waiting:"等待关节数据",stale:"非实时数据",missing:"无数据",low:"低",medium:"中",high:"高",names:["底座回转","肩部","肘部","前臂旋转","腕部俯仰","腕部旋转","夹爪"]},
+  en: {metric:"Torque",measured:"Measured torque",residual:"Residual torque",filtered:"Residual torque (filtered)",metricLabel:"Torque display",modelUnavailable:"Model compensation unavailable",gripperMotor:"Gripper motor (no arm compensation)",scale:"Color scale",axes:"Axes",labels:"Labels",orbit:"Drag to orbit · Scroll to zoom",magnitude:"Torque magnitude",waiting:"Waiting for joint data",stale:"Not live data",missing:"No data",low:"Low",medium:"Medium",high:"High",names:["Base","Shoulder","Elbow","Forearm","Wrist pitch","Wrist roll","Gripper"]},
+};
+
 // Presentation only. Interpolate between received measurements with one poll
 // of delay; never predict a future motor position or wrap a bounded joint.
 export class PoseTimeline {
@@ -118,6 +171,11 @@ export class LumosViewer {
     this.links = new Map();
     this.joints = new Map();
     this.labels = [];
+    this.heatMeshes = [];
+    this.axisHelpers = [];
+    this.heatScale = 5;
+    this.torqueMetric = "measured";
+    this.showAnnotations = true;
     this.cpuLabels = [];
     this.cpuGeometryCache = new WeakMap();
     this.cpuObjectFaces = new WeakMap();
@@ -131,12 +189,12 @@ export class LumosViewer {
     this.interacted = false;
     this.poseTimeline = new PoseTimeline();
     this.poseLive = false;
-    this.azimuth = .95;
-    this.elevation = .42;
+    this.azimuth = Math.atan2(-.98, .82);
+    this.elevation = .303;
     this.target = new THREE.Vector3(0, 0, .3);
     this.distance = 1.4;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xf5f8fc);
+    this.scene.background = new THREE.Color(0xfafbfc);
     this.camera = new THREE.PerspectiveCamera(38, 1, .005, 50);
     this.camera.up.set(0, 0, 1);
     this.robot = new THREE.Group();
@@ -166,6 +224,7 @@ export class LumosViewer {
     if (!this.renderer) this.useSoftwareRenderer("webgl_unavailable");
     this.buildEnvironment();
     this.buildRobot();
+    this.buildAnnotations();
     this.update(finiteSix(model.preview_q) ? model.preview_q : [.25, 1.05, -1.65, .6, 0, 0], .6);
     this.fit();
     this.controls();
@@ -217,20 +276,25 @@ export class LumosViewer {
     const rim = new THREE.DirectionalLight(0xb5cfff, 1.5);
     rim.position.set(-1.5, 1.5, 1);
     this.scene.add(rim);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({
-      color: 0xeaf0f8, roughness: .92, metalness: .05,
+    // Match the reference view: receive shadows without an opaque grey plate.
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.ShadowMaterial({
+      opacity: .12, depthWrite: false, polygonOffset: true,
+      polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     }));
     floor.position.z = -.045;
     floor.receiveShadow = true;
     this.scene.add(floor);
-    const grid = new THREE.GridHelper(2, 40, 0xa5b7d1, 0xd3ddeb);
+    const grid = new THREE.GridHelper(2, 40, 0xd4deed, 0xe9eef5);
     grid.rotation.x = Math.PI / 2;
     grid.position.z = -.044;
-    grid.material.transparent = true;
-    grid.material.opacity = .6;
+    // Unlit grid colors must stay visible under the mesh exposure/tone mapper.
+    grid.material.toneMapped = false;
+    grid.material.depthWrite = false;
     this.scene.add(grid);
     const axes = new THREE.AxesHelper(.1);
     axes.position.set(.11, -.11, -.042);
+    axes.visible = false;
+    this.axisHelpers.push(axes);
     this.scene.add(axes);
   }
 
@@ -269,7 +333,12 @@ export class LumosViewer {
           ring.position.copy(axis).multiplyScalar(.027);
           child.add(ring);
         }
-        this.addLabel(child, `J${index + 1}`, [.025, -.035, .04]);
+        this.addLabel(base, `J${index + 1}`, [0, 0, 0], index);
+        const helper = new THREE.AxesHelper(.055);
+        helper.visible = false;
+        helper.userData.presentationOnly = true;
+        base.add(helper);
+        this.axisHelpers.push(helper);
       }
     }
     const rootName = this.model.root ?? sourceLinks[0]?.name ?? [...names][0];
@@ -305,7 +374,7 @@ export class LumosViewer {
     const final = this.joints.get(order[5]);
     this.toolParent = final ? this.links.get(final.child) : root;
     if (this.realMeshModel) {
-      if (this.toolParent) this.addLabel(this.toolParent, this.model.gripper_label ?? "Gripper", [.085, 0, .055]);
+      if (this.toolParent) this.addLabel(this.toolParent, "J7", [.085, 0, .015], 6);
     } else this.buildGripper();
   }
 
@@ -343,7 +412,10 @@ export class LumosViewer {
         shape.rotateX(Math.PI / 2); // URDF cylinders have their axis along local Z.
         shape.userData.cpuPreserveGeometry = true;
       } else return false;
-      const mesh = new THREE.Mesh(shape, material);
+      const mesh = new THREE.Mesh(shape, material.clone());
+      const index = this.axisForLink(name);
+      this.heatMeshes.push({mesh, index, baseColor:mesh.material.color.clone()});
+      if (this.heatValues) this.applyHeat();
       mesh.castShadow = mesh.receiveShadow = true;
       holder.add(mesh);
       parent.add(holder);
@@ -380,34 +452,129 @@ export class LumosViewer {
     const tcp = new THREE.Mesh(new THREE.SphereGeometry(.004, 12, 8), new THREE.MeshBasicMaterial({ color: 0xf7cc76 }));
     tcp.position.x = tip;
     group.add(tcp);
-    this.addLabel(group, "TypeLJ", [.085, 0, .055]);
+    this.addLabel(group, "J7", [.085, 0, .015], 6);
   }
 
-  addLabel(parent, text, position) {
-    this.cpuLabels.push({ parent, text, position: V(position) });
-    if (!this.available) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = 160; canvas.height = 64;
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    context.fillStyle = "rgba(255,255,255,.94)";
-    context.beginPath();
-    context.roundRect(2, 5, 156, 54, 15);
-    context.fill();
-    context.strokeStyle = "rgba(70,111,182,.35)";
-    context.lineWidth = 2;
-    context.stroke();
-    context.fillStyle = "#233f6c";
-    context.font = "600 32px system-ui, sans-serif";
-    context.textAlign = "center"; context.textBaseline = "middle";
-    context.fillText(text, 80, 33);
-    const texture = new THREE.CanvasTexture(canvas);
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
-    sprite.position.copy(V(position));
-    sprite.scale.set(.09, .036, 1);
-    sprite.renderOrder = 10;
-    parent.add(sprite);
-    this.labels.push(sprite);
+  addLabel(parent, text, position, index) {
+    // Both renderers project these exact URDF joint anchors.
+    this.cpuLabels.push({ parent, text, position: V(position), index });
+  }
+
+  axisForLink(name) {
+    const index = this.order.findIndex(jointName => this.joints.get(jointName)?.child === name);
+    if (index >= 0) return index;
+    if ((this.model.gripper_joints ?? []).some(mapping => this.joints.get(mapping.name)?.child === name)) return 6;
+    return -1;
+  }
+
+  buildAnnotations() {
+    if (typeof document === "undefined" || !document.getElementById) return;
+    this.annotationLayer = document.getElementById("poseLabels");
+    this.annotationLines = document.getElementById("poseLines");
+    if (!this.annotationLayer || !this.annotationLines) return;
+    this.annotationLayer.replaceChildren(); this.annotationLines.replaceChildren();
+    this.annotationElements = this.cpuLabels.map(anchor => {
+      const label = document.createElement("div");
+      label.className = "pose-force-label unavailable";
+      const text = document.createElement("span"), axis = document.createElement("span"), level = document.createElement("small");
+      axis.className = "pose-force-axis"; axis.textContent = anchor.text; text.append(axis, level);
+      const reading = document.createElement("span"), value = document.createElement("b"), unit = document.createElement("em");
+      value.textContent = "—"; unit.textContent = "Nm"; reading.append(value, unit); label.append(text, reading);
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      this.annotationLayer.append(label); this.annotationLines.append(line);
+      return {anchor, label, level, value, line};
+    });
+    const scale = document.getElementById("poseHeatScale");
+    scale?.addEventListener("change", () => {
+      this.heatScale = Number(scale.value);
+      this.updateHeat(this.torqueData, this.poseLive, this.language); this.render();
+    });
+    document.getElementById("poseTorqueMetric")?.addEventListener("change", event => {
+      this.torqueMetric = ["residual", "filtered"].includes(event.target.value) ? event.target.value : "measured";
+      this.updateHeat(this.torqueData, this.poseLive, this.language); this.render();
+    });
+    document.getElementById("poseAxes")?.addEventListener("change", event => {
+      this.axisHelpers.forEach(helper => { helper.visible = event.target.checked; }); this.render();
+    });
+    document.getElementById("poseAnnotations")?.addEventListener("change", event => {
+      this.showAnnotations = event.target.checked; this.positionAnnotations(); this.render();
+    });
+  }
+
+  updateHeat(data = {}, fresh, language) {
+    this.torqueData = Object.fromEntries(["measuredNm", "currentMeasuredNm", "residualNm", "filteredResidualNm"].map(key =>
+      [key, Array.isArray(data[key]) ? data[key].slice(0, 7) : null]));
+    this.torqueData.modelValid = data.modelValid === true;
+    this.language = language === "en" ? "en" : "zh";
+    const copy = viewerCopy[this.language];
+    const compensated = this.torqueMetric !== "measured";
+    const values = this.torqueData[{measured:"measuredNm",residual:"residualNm",filtered:"filteredResidualNm"}[this.torqueMetric]];
+    const available = fresh && (!compensated || this.torqueData.modelValid);
+    this.heatValues = Array.from({length:7}, (_, index) => {
+      // J7 has no arm dynamics subtraction. Its raw motor reading remains
+      // independent when the arm model is unavailable; never invent a filter.
+      if (index === 6 && this.torqueMetric === "residual") {
+        return torqueVisual((this.torqueData.currentMeasuredNm ?? this.torqueData.measuredNm)?.[6], fresh, this.heatScale);
+      }
+      return torqueVisual(values?.[index], available, this.heatScale);
+    });
+    this.applyHeat();
+    if (typeof document !== "undefined" && document.querySelectorAll) {
+      for (const element of document.querySelectorAll("[data-viewer-i18n]")) element.textContent = copy[element.dataset.viewerI18n] ?? "";
+      const maximum = document.getElementById("poseScaleMax"), status = document.getElementById("poseTorqueStatus");
+      if (maximum) maximum.textContent = `${this.heatScale} Nm`;
+      if (status) status.textContent = !fresh ? values ? copy.stale : copy.waiting :
+        !available ? copy.modelUnavailable : !this.heatValues.some(value => value.value !== null) ? copy.missing : `Lumos ${copy[this.torqueMetric]} · Nm`;
+      const metric = document.getElementById("poseTorqueMetric");
+      if (metric) { metric.value = this.torqueMetric; metric.setAttribute("aria-label", copy.metricLabel); }
+      const scale = document.getElementById("poseHeatScale");
+      if (scale) scale.setAttribute("aria-label", copy.scale);
+    }
+    for (const item of this.annotationElements ?? []) {
+      const visual = this.heatValues[item.anchor.index], available = visual.value !== null;
+      item.label.style.setProperty("--heat", visual.color); item.line.style.setProperty("--heat", visual.color);
+      item.value.textContent = available ? visual.value.toFixed(2) : "—";
+      item.level.textContent = available ? copy[visual.level] : fresh ? copy.missing : copy.stale;
+      item.label.classList.toggle("unavailable", !available);
+      const name = compensated && item.anchor.index === 6 ? copy.gripperMotor : copy.names[item.anchor.index];
+      item.label.setAttribute("title", name);
+      item.label.setAttribute("aria-label", `${item.anchor.text} ${name} · ${copy[this.torqueMetric]} · ${available ? visual.value.toFixed(2) + " Nm" : fresh ? copy.missing : copy.stale}`);
+    }
+  }
+
+  applyHeat() {
+    for (const {mesh, index, baseColor} of this.heatMeshes) {
+      const visual = this.heatValues?.[index];
+      mesh.material.color.copy(baseColor);
+      if (visual?.value !== null && visual?.value !== undefined) {
+        mesh.material.color.lerp(new THREE.Color(visual.color), .15 + visual.ratio * .35);
+        mesh.material.emissive?.set(visual.color); mesh.material.emissiveIntensity = .1;
+      } else {
+        mesh.material.emissive?.set(0x000000); mesh.material.emissiveIntensity = 0;
+      }
+      this.cpuMaterialColors.delete(mesh.material);
+    }
+  }
+
+  positionAnnotations() {
+    if (!this.annotationLayer || !this.annotationLines) return;
+    this.annotationLayer.hidden = this.annotationLines.hidden = !this.showAnnotations;
+    if (!this.showAnnotations) return;
+    const width = this.canvas.clientWidth || this.canvas.width, height = this.canvas.clientHeight || this.canvas.height;
+    const first = this.annotationElements[0]?.label;
+    const labelWidth = first?.offsetWidth || 105, labelHeight = first?.offsetHeight || 43;
+    const positions = labelColumns(width, height, labelWidth, labelHeight);
+    this.robot.updateMatrixWorld(true);
+    for (const item of this.annotationElements) {
+      const position = positions[item.anchor.index];
+      item.label.style.transform = `translate(${position.x}px,${position.y}px)`;
+      const projected = item.anchor.parent.localToWorld(item.anchor.position.clone()).project(this.camera);
+      const visible = Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1 && Math.abs(projected.z) <= 1;
+      const pointX = (projected.x + 1) * width / 2, pointY = (1 - projected.y) * height / 2;
+      const startX = position.left ? position.x + labelWidth : position.x, startY = position.y + labelHeight / 2;
+      item.line.setAttribute("d", `M ${startX} ${startY} L ${startX + (position.left ? 12 : -12)} ${startY} L ${pointX.toFixed(1)} ${pointY.toFixed(1)}`);
+      item.line.style.opacity = visible ? ".3" : "0";
+    }
   }
 
   // Target coordinates are already URDF radians, just like q. Reuse the exact
@@ -420,7 +587,7 @@ export class LumosViewer {
     });
     const clones = new Map();
     const copy = source => {
-      if (source.isSprite) return null;
+      if (source.isSprite || source.userData.presentationOnly) return null;
       const object = source.clone(false);
       clones.set(source, object);
       if (object.isMesh) {
@@ -477,11 +644,17 @@ export class LumosViewer {
     const targetUnchanged = target === null ? !this.lastTargetQ : this.lastTargetQ && target.every((value, i) => value === this.lastTargetQ[i]);
     const poseUnchanged = this.lastQ && q.every((value, i) => value === this.lastQ[i]) && fraction === this.lastOpening;
     const live = presentation.live === true;
+    const heatSignature = JSON.stringify([live, presentation.measuredNm, presentation.currentMeasuredNm, presentation.residualNm, presentation.filteredResidualNm, presentation.modelValid, presentation.language, this.heatScale, this.torqueMetric]);
+    const heatChanged = heatSignature !== this.heatSignature;
+    if (heatChanged) {
+      this.heatSignature = heatSignature;
+      this.updateHeat(presentation, live, presentation.language);
+    }
     const wasLive = this.poseLive;
     this.poseLive = live;
     if (live) this.poseTimeline.push(q, fraction, presentation.sampleTime ?? clockMs());
     else this.poseTimeline.clear();
-    if (poseUnchanged && targetUnchanged && live === wasLive && !this.poseTimeline.pending(clockMs())) return;
+    if (poseUnchanged && targetUnchanged && live === wasLive && !this.poseTimeline.pending(clockMs())) { if (heatChanged) this.render(); return; }
     this.lastQ = [...q];
     this.lastTargetQ = target ? [...target] : null;
     this.lastOpening = fraction;
@@ -520,7 +693,7 @@ export class LumosViewer {
 
   reset() {
     this.interacted = false;
-    this.azimuth = .95; this.elevation = .42;
+    this.azimuth = Math.atan2(-.98, .82); this.elevation = .303;
     this.fit(); this.render();
   }
 
@@ -593,6 +766,7 @@ export class LumosViewer {
           this.renderFallback();
         }
       } else this.renderFallback();
+      this.positionAnnotations();
       if (!this.renderer) this.nextCpuFrameAt = now + Math.max(1000 / 24, (clockMs() - started) * 1.4);
       // Independent from the hardware loop. Stop once the last received pose
       // is reached; a missing packet can never generate continuing motion.
@@ -733,20 +907,23 @@ export class LumosViewer {
     const width = this.canvas.width, height = this.canvas.height;
     const triangles = this.cpuTriangles(width, height);
     const background = context.createLinearGradient(0, 0, 0, height);
-    background.addColorStop(0, "#f8faff"); background.addColorStop(1, "#eaf0f8");
+    background.addColorStop(0, "#fafbfc"); background.addColorStop(1, "#f2f6fb");
     context.fillStyle = background; context.fillRect(0, 0, width, height);
     const project = point => {
       const value = point.clone().project(this.camera);
       return value.z >= -1 && value.z <= 1 ? [(value.x + 1) * width / 2, (1 - value.y) * height / 2] : null;
     };
+    const viewProjection = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     const line = (start, end) => {
-      const a = project(start), b = project(end);
-      if (!a || !b) return;
-      context.beginPath(); context.moveTo(...a); context.lineTo(...b); context.stroke();
+      const a = new THREE.Vector4(start.x, start.y, start.z, 1).applyMatrix4(viewProjection).toArray();
+      const b = new THREE.Vector4(end.x, end.y, end.z, 1).applyMatrix4(viewProjection).toArray();
+      const clipped = clipProjectedLine(a, b, width, height);
+      if (!clipped) return;
+      context.beginPath(); context.moveTo(...clipped[0]); context.lineTo(...clipped[1]); context.stroke();
     };
     context.lineWidth = 1;
     for (let i = -20; i <= 20; i++) {
-      context.strokeStyle = i % 5 === 0 ? "#b6c5db" : "#d6e0ee";
+      context.strokeStyle = i % 5 === 0 ? "#d4deed" : "#e9eef5";
       line(V([i * .05, -1, -.043]), V([i * .05, 1, -.043]));
       line(V([-1, i * .05, -.043]), V([1, i * .05, -.043]));
     }
@@ -763,7 +940,7 @@ export class LumosViewer {
     context.font = `600 ${font}px system-ui, sans-serif`;
     context.textAlign = "center"; context.textBaseline = "middle";
     const placedLabels = [];
-    for (const label of this.cpuLabels) {
+    for (const label of this.annotationLayer || !this.showAnnotations ? [] : this.cpuLabels) {
       const position = project(label.parent.localToWorld(label.position.clone()));
       if (!position) continue;
       const [anchorX, anchorY] = position, textWidth = context.measureText(label.text).width;
@@ -793,6 +970,14 @@ export class LumosViewer {
       if (context.roundRect) context.roundRect(x - textWidth / 2 - 10, y - font * .7, textWidth + 20, font * 1.4, 7);
       else context.rect(x - textWidth / 2 - 10, y - font * .7, textWidth + 20, font * 1.4);
       context.fill(); context.stroke(); context.fillStyle = "#233f6c"; context.fillText(label.text, x, y);
+    }
+    for (const helper of this.axisHelpers) {
+      if (!helper.visible) continue;
+      helper.updateWorldMatrix(true, false);
+      const start = helper.localToWorld(V());
+      for (const [axis, color] of [[[.055,0,0],"#ee5555"],[[0,.055,0],"#46a36d"],[[0,0,.055],"#4d84df"]]) {
+        context.strokeStyle = color; context.lineWidth = 1.5; line(start, helper.localToWorld(V(axis)));
+      }
     }
     this.cpuTriangleCount = triangles.length;
   }

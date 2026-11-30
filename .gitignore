@@ -1,6 +1,10 @@
 __pycache__/
 *.py[cod]
 .venv/
+.runtime-env/
+.miniforge/
+local-runtime/
+Miniforge3-*.sh*
 venv/
 .env
 .env.*

@@ -55,6 +55,7 @@ class NativeButtonProtocolTests(unittest.TestCase):
 
     def test_initial_state_unknown_and_has_no_legacy_monitor_id(self):
         self.assert_unknown()
+        self.assertFalse(self.button.output_allowed)
         self.assertIsNone(self.button.id)
         self.assertFalse(self.button.pending)
         self.assertEqual(self.button.sequence, 0)
@@ -65,11 +66,67 @@ class NativeButtonProtocolTests(unittest.TestCase):
         self.assertTrue(self.button.verified)
         self.assertFalse(self.button.pending)
         self.assertEqual(self.button.sequence, 1)
+        self.assertFalse(self.button.output_allowed)
         self.button.feed(group(0x11))
         self.assertEqual(self.button.sequence, 1)
         self.button.feed(group())
         self.assertIs(self.button.locked, False)
         self.assertEqual(self.button.sequence, 2)
+        self.assertTrue(self.button.output_allowed)
+
+    def test_explicit_no_event_startup_remains_unverified_then_respects_lock_and_release(self):
+        button = protocol.CommandButtonState(clock=self.clock, require_startup_release=False)
+        self.assertTrue(button.output_allowed)
+        self.assertFalse(button.verified)
+        self.assertIsNone(button.locked)
+        self.assertEqual(button.completed_groups, 0)
+        button.feed(group(0x11)[:4])
+        self.assertFalse(button.output_allowed)
+        button.feed(group(0x11)[4:])
+        self.assertTrue(button.locked)
+        self.assertFalse(button.output_allowed)
+        button.feed(group())
+        self.assertTrue(button.output_allowed)
+        self.assertTrue(button.verified)
+        self.assertIs(button.locked, False)
+
+    def test_no_event_startup_cannot_return_after_partial_group_timeout(self):
+        for partial in (b"\x12\x4c", group()[:-9]):
+            with self.subTest(partial=partial):
+                button = protocol.CommandButtonState(clock=self.clock, require_startup_release=False)
+                button.feed(partial)
+                self.assertFalse(button.output_allowed)
+                self.clock.advance(0.26)
+                with self.assertRaises(protocol.NativeButtonGap):
+                    button.update()
+                self.assertFalse(button.output_allowed)
+                # Subsequent unrelated prefix resolution cannot erase the
+                # expired native transition or revive its startup exception.
+                button.feed(b"\x12\x4c")
+                button.feed(b"\x19\x00")
+                self.assertFalse(button.output_allowed)
+                button.feed(group())
+                self.assertTrue(button.output_allowed)
+
+    def test_no_event_startup_ignores_telemetry_and_disproved_request_prefix(self):
+        button = protocol.CommandButtonState(clock=self.clock, require_startup_release=False)
+        payload = group(0x11)
+        response = b"\x05\x1c" + bytes((25, len(payload))) + payload
+        response += bytes((sum(response) & 255,))
+        button.feed(response)
+        self.assertTrue(button.output_allowed)
+        button.feed(b"\x12\x4c")
+        self.assertFalse(button.output_allowed)
+        button.feed(b"\x19\x00")
+        self.assertTrue(button.output_allowed)
+        self.assertFalse(button.verified)
+        self.assertIsNone(button.locked)
+        self.assertEqual(button.completed_groups, 0)
+
+    def test_startup_release_option_is_strict_boolean(self):
+        for value in (None, 0, 1, "false", [], {}):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "require_startup_release"):
+                protocol.CommandButtonState(require_startup_release=value)
 
     def test_bytewise_fragmentation_and_noise_still_require_all_six_joints(self):
         data = b"unrelated\x12\x00\x4c" + group()
@@ -301,7 +358,7 @@ class NativeButtonAdapterTests(unittest.TestCase):
         self.time_patch = patch.object(self.adapter, "time", SimpleNamespace(
             monotonic=self.clock, sleep=self.clock.advance))
         self.button_patch = patch.object(self.adapter, "CommandButtonState",
-                                         side_effect=lambda: factory(clock=self.clock))
+                                         side_effect=lambda **kwargs: factory(clock=self.clock, **kwargs))
         self.time_patch.start()
         self.button_patch.start()
         self.addCleanup(self.time_patch.stop)
@@ -320,6 +377,27 @@ class NativeButtonAdapterTests(unittest.TestCase):
         button = self.leader._detect_button()
         self.assertEqual(button.id, 7)
         self.assertEqual(self.manager.pings, [7])
+        self.assertFalse(self.uart.writes)
+
+    def test_explicit_no_event_startup_connects_without_board_ping_or_wait(self):
+        self.leader.button_startup_required = False
+        self.leader.button_waiting = lambda: self.fail("Explicit startup must not wait for a board event")
+        self.connect()
+        self.assertEqual(self.manager.pings, list(range(7)))
+        self.assertIsNone(self.leader.hd_button.id)
+        self.assertFalse(self.leader.hd_button.verified)
+        self.assertIsNone(self.leader.hd_button.locked)
+        self.assertTrue(self.leader.hd_button.output_allowed)
+        self.assertFalse(self.uart.writes)
+        # Bypassing initial detection does not bypass the continuous RX owner.
+        self.assert_native_action_rejected_without_query()
+
+    def test_adapter_startup_option_is_strict_boolean_before_detection(self):
+        for value in (None, 0, 1, "false", [], {}):
+            self.leader.button_startup_required = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "button_startup_required"):
+                self.leader._detect_button()
+        self.assertEqual(self.manager.pings, [])
         self.assertFalse(self.uart.writes)
 
     def test_connect_native_fallback_waits_after_probes_and_never_replays_outputs(self):

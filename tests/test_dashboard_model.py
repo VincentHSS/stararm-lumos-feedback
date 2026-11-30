@@ -108,7 +108,7 @@ Object.assign(sandbox,{
   copy:{test:{livePose:'LIVE',lastPose:'LAST',referencePose:'REFERENCE',calibratedReferencePose:'CALIBRATED',schematic:'SCHEMATIC',schematicNote:'note'}},
   $:()=>source,renderAlignment(){},document:{querySelectorAll:()=>[]},
   telemetryFresh:()=>true,showAlignmentTarget:false,viewerFailed:false,
-  solidViewer:{update(q,opening){sandbox.rendered={q:Array.from(q),opening};}},
+  solidViewer:{update(q,opening,target,presentation){sandbox.rendered={q:Array.from(q),opening};sandbox.presentation=presentation;}},
 });
 vm.runInContext(app.slice(app.indexOf('function draw()'),app.indexOf('async function loadModel()')),sandbox);
 sandbox.draw();
@@ -117,6 +117,28 @@ assert.deepEqual(sandbox.rendered,{q:pose.q_urdf,opening:.25});
 sandbox.state={};sandbox.draw();assert(source.textContent.startsWith('CALIBRATED'));assert.equal(source.dataset.live,'false');
 sandbox.state={q_sdk:[.3,0,0,0,0,0,.5]};sandbox.draw();assert(source.textContent.startsWith('LIVE'));assert.equal(source.dataset.live,'true');
 model.preview_source='urdf_reference';sandbox.state={};sandbox.draw();assert(source.textContent.startsWith('REFERENCE'));
+const torqueState={q_sdk:[.3,0,0,0,0,0,.5],mode:'experiment',status:'active',model_valid:true,
+ experimental:{state:'active',dynamics_observer:'aligned_rnea'},aligned_dynamics:{valid:true},
+ measured_nm:[1,2,3,4,5,6,7],current_measured_nm:[9,9,9,9,9,9,9],model_nm:[.1,.2,.3,.4,.5,.6,0],
+ residual_nm:[.9,1.8,2.7,3.6,4.5,5.4,7],filtered_residual_nm:[.5,1,1.5,2,2.5,3,4]};
+sandbox.state=torqueState;sandbox.draw();assert.equal(sandbox.presentation.modelValid,true);
+for(const state of ['partially_active','unmeasured_trial','observing_unmeasured','partially_measured']){
+ sandbox.state={...torqueState,experimental:{...torqueState.experimental,state}};sandbox.draw();assert.equal(sandbox.presentation.modelValid,true,'output commissioning status must not hide a valid observed model');
+}
+for(const [field,key] of [['measuredNm','measured_nm'],['currentMeasuredNm','current_measured_nm'],['residualNm','residual_nm'],['filteredResidualNm','filtered_residual_nm']])assert.deepEqual(sandbox.presentation[field],torqueState[key]);
+for(const status of ['leader_gap','starting','stopped']){
+ sandbox.state={...torqueState,status};sandbox.draw();assert.equal(sandbox.presentation.modelValid,false,'cached residual cannot be live during '+status);
+}
+for(const state of ['waiting_native_unlock','waiting_follow_command','model_invalid','warming_up']){
+ sandbox.state={...torqueState,experimental:{...torqueState.experimental,state}};sandbox.draw();assert.equal(sandbox.presentation.modelValid,false,'cached model validity is insufficient during '+state);
+}
+sandbox.state={...torqueState,aligned_dynamics:{valid:false}};sandbox.draw();assert.equal(sandbox.presentation.modelValid,false);
+sandbox.state={...torqueState,aligned_dynamics:undefined};sandbox.draw();assert.equal(sandbox.presentation.modelValid,false);
+for(const [mode,status] of [['monitor','active'],['run','active'],['inspect','inspection_active']]){
+ sandbox.state={...torqueState,mode,status,experimental:undefined,model_valid:undefined};sandbox.draw();assert.equal(sandbox.presentation.modelValid,true,'non-experiment models have no model_valid field');
+ sandbox.state.model_nm=[null,null,null,null,null,null,0];sandbox.draw();assert.equal(sandbox.presentation.modelValid,false);
+}
+sandbox.state={...torqueState,mode:'follow',experimental:undefined};sandbox.draw();assert.equal(sandbox.presentation.modelValid,false,'follow-only mode does not evaluate dynamics');
 console.log('DISPLAY_POSE_OK');
 """)
         result = subprocess.run(

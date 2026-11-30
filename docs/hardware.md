@@ -34,6 +34,8 @@ shows each axis's effective rise rate. All software and automatic HOLD requests
 remain disabled. mW is a Leader request, not measured mechanical resistance or a
 safety rating.
 
+The `fixed` strategy uses bound per-axis deadzones and velocity/acceleration margins after the bound button startup condition, a complete successful follow send and at least 0.25 seconds of warmup. It needs no arrival or stationary baseline and enables neither local reference nor recapture. Determine the actual Lumos thresholds first; B601 values must not be copied. `not_measured` keeps all seven requests at zero. `partially_measured` qualifies only the unique axis indices listed in the bound `fixed_threshold_review.axes` (0–5 for J1–J6, 6 for the gripper); every other axis stays at zero. `measured` declares all seven axes tuned. Only actually tuned axes may be declared, and their output still depends on caps and runtime conditions. The whole-arm dynamics calculation is unchanged by this per-axis qualification. See the [fixed-threshold configuration](feedback.md) for the review schema and zero-cap restart sequence. The initial-collection description below applies only to the default `startup_reference` strategy.
+
 Initial unloaded collection requires a complete real button release and at least one complete successful following write. Arm and gripper target catch-up and measured arrival are admitted separately; all seven measured axes, including the raw gripper motor, must still remain stationary for at least two seconds. When the first group qualifies, every group ready in that cycle freezes and the initial collection window closes. Unready groups keep zero damping for this session and cannot be learned later during output. The dashboard reports arm and gripper status separately; gripper arrival error no longer blocks a qualified arm. Button waiting, supported startup poses and each group’s initial approach cannot qualify that group. Arrival tolerances and physical limits are unchanged. Button changes and external loads never relearn a frozen baseline. A single-pose baseline still cannot establish unloaded separation over the entire motion range.
 
 A sustained static load on J4 alone produces its corresponding damping once that
@@ -70,11 +72,33 @@ post-enable movement in 0.6.18. Pre-enable stability, origin drift capped at 2°
 actual velocity/position limits, SDK/CAN agreement and the original target rate
 limits remain. Other startup strategies and monitoring retain quiet admission.
 
-For engineering basic `follow`, version 0.6.17 omits the six-axis derived dynamics
-acceleration admission. It is not used for following targets or damping in this
-mode. Monitoring, force output, non-engineering profiles and gripper checks retain
-their original acceleration checks. All other motion and communication guards
-remain enforced. No threshold enlargement or calibration change is applied.
+<a id="model-acceleration-guards"></a>
+
+Engineering `follow` omits the six-axis per-frame derived-acceleration admission
+and does not evaluate dynamics or request Leader damping. Engineering `monitor`
+retains both the CAN reachable-velocity-interval check and the controller's model
+acceleration check; a failure stops the session. Engineering `experiment` uses
+the `follow` CAN admission for the arm, then checks filtered acceleration in its
+observer. A finite estimate outside the model domain invalidates the model and
+zeros ordinary damping until valid warmup; this condition alone does not stop
+following. Nonfinite estimates still fail. Formal `run`, non-engineering CAN
+profiles and the gripper retain their strict checks. Communication, faults,
+temperature, measured speed/position limits, position jumps and SDK/CAN agreement
+remain independently enforced in all motion modes.
+
+The [engineering generator](../src/stararm_lumos_feedback/commissioning_defaults.py)
+derives the arm acceleration bound from the larger of twice the SDK
+`pos_vel_mode` acceleration/deceleration magnitude and eight velocity LSBs per
+configured control period. For the reviewed SDK's J4 value of 22 rad/s², a
+100 Hz control rate, ±30 rad/s velocity decoding and unit coordinate-scale
+magnitude, this gives `max(2 * 22, 8 * (60 / 4095) / 0.01) = 44 rad/s²`.
+This is a model-admission engineering value, not a mechanical acceleration rating.
+The reviewed Python binding selects `MIT_MODE`; native initialization writes
+these ACC/DEC parameters only in its `POS_VEL_MODE` branch. The value 22 therefore
+does not establish an actual acceleration bound for MIT startup. A receive-time
+velocity derivative exceeding 44 alone establishes neither a violation of a
+mechanical acceleration rating nor a timestamp fault. See the
+[SDK startup review](sdk-startup-review.md).
 
 After installing the reviewed 0.6.13 source-based native velocity-range
 correction and regenerating the binding, basic following and following with

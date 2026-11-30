@@ -64,7 +64,6 @@ async function main(){
   assert.equal(direct.requests.length,0,"Selecting direct following started hardware");
   assert.equal(direct.run("startupPose"),"leader_target");
   assert.equal(direct.run("selectedStartupPose"),"leader_target");
-  assert.equal(direct.nodes.get("startupPoseNote").textContent,direct.run("copy.zh.startupLeaderTargetNote"));
   assert.equal(direct.nodes.get("alignmentStatus").textContent,direct.run("copy.zh.alignmentLeaderTarget"));
   assert.equal(direct.nodes.get("alignmentControls").hidden,true,"Direct startup displayed an alignment target control");
   assert.equal(direct.nodes.get("alignmentTable").hidden,true,"Direct startup displayed an alignment requirement");
@@ -74,9 +73,6 @@ async function main(){
   assert.equal(direct.requests.at(-1).payload.startup_pose,"leader_target");
   assert.equal(direct.run("startupPose"),"leader_target","Rejected direct start erased the choice");
   direct.run('$("language").listeners.click()');
-  assert.equal(direct.nodes.get("startupPoseNote").textContent,direct.run("copy.en.startupLeaderTargetNote"));
-  assert.ok(direct.nodes.get("startupPoseNote").textContent.includes("automatically closes"));
-  assert.ok(direct.nodes.get("startupPoseNote").textContent.includes("Leader force output stays disabled"));
   await direct.run('requestConnection("start","monitor")');
   assert.equal(direct.requests.at(-1).payload.startup_pose,"leader_target");
   const beforeRun=direct.requests.length;

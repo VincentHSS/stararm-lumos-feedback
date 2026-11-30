@@ -1,0 +1,39 @@
+/* Pose presentation only; controls never alter motor or feedback settings. */
+.viewer-card .viewer-visual-controls { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px;padding:8px 20px 10px;color:#8593a8;font-size:11px; }
+.viewer-visual-controls>label { display:flex;align-items:center;gap:9px; }
+.viewer-visual-controls select { min-width:76px;padding:5px 8px;border:1px solid #e4e8ef;border-radius:5px;background:#fff;color:#65748a;font:inherit; }
+.viewer-card .viewer-shell { margin:0 12px;border:1px solid #edf1f6;border-radius:9px;background:#fafbfc; }
+.viewer-card #pose { display:block;width:100%;height:500px;min-height:400px;aspect-ratio:auto;outline:none; }
+.viewer-card .source-badge { top:18px;left:18px;max-width:calc(100% - 260px);z-index:2;border:0;border-radius:0;background:none;box-shadow:none;color:#97a4b7;font-size:9px;line-height:1.6;pointer-events:none; }
+.viewer-tools { display:flex;align-items:center;gap:7px;position:absolute;top:13px;right:13px;z-index:4;padding:3px 5px;border:1px solid #e6ebf2;border-radius:6px;background:#fffffff0; }
+.viewer-tools label { display:flex;align-items:center;gap:4px;white-space:nowrap;color:#8494ab;font-size:10px;cursor:pointer; }
+.viewer-tools input { margin:0;accent-color:#3978f6; }
+.viewer-tools #resetView { min-height:26px;padding:4px 7px;border:0;background:transparent;color:#8494ab;font-size:10px; }
+#poseLabels,#poseLines { position:absolute;inset:0;z-index:2;width:100%;height:100%;pointer-events:none; }
+#poseLines { z-index:1;overflow:hidden; }
+#poseLines path { fill:none;stroke:var(--heat,#c2cad8);stroke-width:1;opacity:.3;transition:stroke 160ms; }
+.pose-force-label { position:absolute;top:0;left:0;display:flex;align-items:center;justify-content:space-between;gap:8px;box-sizing:border-box;width:105px;height:43px;padding:7px 9px;border:1px solid #e6eaf1;border-radius:6px;background:#fffffff0;box-shadow:0 2px 5px #13213b03;text-align:left; }
+.pose-force-label:before { content:"";position:absolute;left:-1px;top:12px;bottom:12px;width:2px;border-radius:2px;background:var(--heat,#92a29e); }
+.pose-force-axis { display:block;color:#68758b;font:500 10px Consolas,monospace; }
+.pose-force-label small { display:block;margin-top:2px;color:#a4afbf;font:8px system-ui,sans-serif; }
+.pose-force-label b { display:block;color:var(--heat,#92a29e);font:500 14px Consolas,monospace;letter-spacing:-.4px;font-variant-numeric:tabular-nums; }
+.pose-force-label em { display:block;text-align:right;color:#a4afbf;font:7px Consolas,monospace;font-style:normal; }
+.pose-force-label.unavailable { background:#f8fafcf0;box-shadow:none; }
+.viewer-footer { display:flex;align-items:center;justify-content:space-between;gap:12px;position:absolute;bottom:12px;left:18px;right:18px;z-index:3;color:#9eabba;font-size:9px;pointer-events:none; }
+.viewer-heat-legend { display:flex;align-items:center;gap:14px;padding:10px 20px 13px;color:#8a99ad;font-size:10px; }
+.viewer-heat-legend i { display:block;width:90px;height:3px;border-radius:3px;background:linear-gradient(90deg,#3978f6,#d69b35,#dc4d4d); }
+.viewer-heat-legend b { font-weight:400; }
+@media(max-width:600px) {
+  .viewer-card #pose { height:440px;min-height:360px; }
+  .viewer-card .source-badge { top:52px;left:13px;max-width:calc(100% - 26px);font-size:8px; }
+  .viewer-card .viewer-visual-controls { padding:8px 13px;font-size:10px; }
+  .viewer-tools { top:10px;right:10px;gap:6px; }
+  .viewer-tools label,.viewer-tools #resetView { font-size:9px; }
+  .pose-force-label { width:86px;height:40px;padding:6px;gap:4px; }
+  .pose-force-label b { font-size:12px; }
+  .pose-force-label small { font-size:7px; }
+  .viewer-footer { left:13px;right:13px;font-size:8px; }
+  .viewer-footer>span:last-child { max-width:45%;text-align:right; }
+  .viewer-heat-legend { padding:10px 13px;font-size:9px;gap:10px; }
+}
+@media(prefers-reduced-motion:reduce) { #poseLines path { transition:none; } }

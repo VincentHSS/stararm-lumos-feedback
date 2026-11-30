@@ -16,8 +16,151 @@ rate-limited independently and need not arrive simultaneously. Calibration and
 manufacturer limits are unchanged.
 
 The explicit `experiment` mode requires a bound local authorization, an actual
-unloaded declaration and native-button event reception. Output remains zero
-through at least two seconds of continuous real stationary samples. Per-axis
+unloaded declaration and native-button event reception. It supports two threshold
+strategies selected in the bound configuration; the webpage cannot change them.
+The default remains `startup_reference` when `threshold_mode` is omitted, so
+existing configurations retain their startup collection behavior.
+
+For the whole-arm residual and per-axis fixed-threshold approach used by B601 RS,
+the optional engineering configuration starts in observation-only mode:
+
+```json
+{
+  "commissioning": {
+    "fixed_threshold_status": "not_measured",
+    "experimental_damping": {
+      "threshold_mode": "fixed",
+      "local_reference_enabled": false
+    }
+  }
+}
+```
+
+These are fields to merge into a complete reviewed local profile, not a runnable
+profile or a replacement for its existing authorization fields. In `fixed` mode,
+the whole-arm model still computes J1–J6 expected unloaded torques and the gripper
+still uses its independent motor torque. Each axis uses the bound
+`policy.deadzone_nm`, `velocity_margin` and `acceleration_margin`, then the existing
+filter, load confirmation, full-output scale, power caps and rise/fall rates.
+There is no startup baseline, automatic threshold learning, signed local-reference
+channel or baseline recapture. The configuration rejects enabling the local
+reference together with `fixed` mode. Output still requires the first complete
+successful following write, the short model/filter warmup and the bound native
+button startup policy described below. CAN freshness, faults, temperature, limits and the other
+runtime guards remain in force; all automatic/software HOLD remains disabled.
+
+`experimental_damping.native_button_required` remains `true`: the physical native
+board is always monitored. Fixed mode additionally accepts the optional boolean
+`native_button_startup_required`, defaulting to `true`. Its default requires the
+existing complete real release event. An explicitly bound `false` lets an explicit
+session start proceed without an initial button ping or event wait, while retaining
+passive RX parsing. This allowance applies only before any native group has been
+observed; it does not fabricate a verified or released state. A real lock or partial
+group pauses new Follower targets and prevents six-axis software writes; incomplete
+groups retain their original timeout. Only a complete real release restores permission
+after such a transition. The option is rejected outside `fixed` mode.
+
+Software damping uses command 24 mode changes: nonzero requests use `0x12`, and
+zero requests use release mode `0x10`. Therefore an explicitly authorized start
+without an observed button state can release a pre-existing, unobserved Leader lock,
+even at zero power caps. An observed native lock is preserved by withholding arm
+writes, not by sending zero-power release commands. This startup option does not
+change threshold readiness, physical protections or the need for normal rebinding.
+
+For a supervised known-load comparison, `POST /api/diagnostic-target-hold` accepts
+exactly `{"enabled": true}` or `{"enabled": false}` with the existing local origin
+and token checks. It is available only in an active engineering `experiment` with
+the `fixed` strategy and all seven effective ordinary damping caps at zero. The
+control thread locks the six arm values from the last complete successful
+`send_action` result; startup seeds and partial writes cannot qualify. Fresh Leader
+queries, arm/gripper sends, limits, rate limiting and all protections continue.
+The gripper remains controlled by the Leader. This is a target choice for one
+identification session, not a new Leader HOLD command or a startup baseline.
+
+The queued/active state and locked target are reported as `diagnostic_target_hold`.
+Ordinary damping is forced to zero while queued or active. A later nonzero cap
+terminates the session rather than releasing the arm back to live following.
+Native locks still pause writes; releasing a native lock retains the diagnostic
+target until explicitly released. Releasing the diagnostic target uses the original
+rate limiter without resetting its origin. Stop/fault clears it, and restart never
+restores it. Nothing is written to a parameter history or runtime recording.
+
+Missing `fixed_threshold_status` means `not_measured`. By default, in that state the controller
+continues model, signed residual, filtering and threshold diagnostics, but clears
+ordinary damping power and load confirmation even with nonzero caps. It does not
+collect a startup baseline or wait for target arrival. The output boundary also
+enforces zero. `measured` declares completed tuning for all seven axes and requires
+`commissioning.fixed_threshold_review` to contain exactly a nonempty `basis` string.
+For completed tuning of a subset, use `partially_measured` with a review containing
+exactly `basis` and `axes`. `axes` is a list of 1–6 unique integer indices: 0–5 mean
+J1–J6, and 6 means the independent gripper. For example, `axes: [3]` qualifies only
+J4. By default, only these axes may request damping; all other axes retain zero power and load
+confirmation even with nonzero caps. Actual output still depends on power caps and
+the existing runtime conditions. `fixed_threshold_ready_axes` reports this mask;
+`fixed_threshold_ready` is true only when all seven axes are qualified.
+
+An operator may explicitly authorize an untuned trial for particular axes through
+the separately bound `commissioning.experimental_damping.operator_unmeasured_trial`
+declaration, for example:
+
+```json
+{"authorized": true, "axes": [1, 2], "basis": "Operator requested a trial using the current J2/J3 parameters; tuning remains incomplete."}
+```
+
+The example selects J2 and J3 using the same zero-based indices. The nonempty
+`basis` records the actual authorization and trial scope; it must not claim tuning
+that has not occurred. An absent declaration preserves the default zero-output
+guard for untuned axes. The declaration authorizes only the listed axes, under
+the existing power caps, filtering, confirmation, rate limits and runtime
+protections. It neither changes thresholds nor marks an axis tuned. Regenerate
+the binding normally after changing it; the page cannot create this authorization.
+
+`fixed_threshold_trial_axes` separately reports the bound trial mask, while
+`fixed_threshold_output_axes` is the union of that mask and
+`fixed_threshold_ready_axes`. The ready mask and overall readiness remain based
+only on completed tuning. Once the ordinary output conditions are met, a
+configuration with trial axes reports `state: unmeasured_trial` and
+`reason: operator_unmeasured_trial`; waiting, warmup, invalid-model, native-button
+and paused conditions keep their existing priority. The page identifies untuned
+trial axes separately from tuned axes, including before connection, and labels
+stale reports as historical. Unloaded model error may produce damping in this
+trial. A nonzero request or perceived resistance does not establish valid load
+feedback, completed tuning or hardware performance acceptance.
+
+The nonempty `fixed_threshold_review.basis` must describe the actual hardware review, tuning and applicable
+motion range for the declared axes. This is a one-time declaration bound with the
+current policy and source, not automatic measurement or proof of performance. Do
+not qualify an axis from encoder resolution, synthetic tests or a single-pose
+baseline. The web page cannot change the tuning declaration. Before changing it, set all
+seven axis caps to zero, stop the session, then regenerate the binding normally.
+Restart with zero caps before enabling one qualified axis at a time. Stopping alone
+does not reset the saved caps.
+
+For completed tuning, determine the fixed deadzones and motion margins from this Lumos assembly's
+unloaded residuals over multiple poses and its intended motion range before
+enabling them. B601 numeric thresholds are not Lumos parameters. Fixed mode does
+not correct mass, center-of-mass, inertia, coordinates, torque units or other URDF
+and mapping errors, and does not by itself remove unloaded damping. Excessive
+deadzones can also conceal real loads. This remains engineering `experiment`,
+not authorization for formal `run` or evidence of hardware acceptance. Changes
+require normal rebinding and preserve the existing calibration.
+
+The fixed-mode dashboard reports **Fixed-threshold damping**, **No startup
+baseline required**, model/filter warmup, the axes with completed fixed-threshold
+tuning and native-release state. Partial tuning does not imply nonzero output. It hides the
+baseline-freeze, group-admission, recapture and local-reference panels. Damping
+parameter editing remains limited to the common and per-axis power caps; the
+read-only parameter table shows the bound policy. No algorithm selector is added
+to the webpage. Software tests do not establish unloaded feel or force-feedback
+performance on the physical arm.
+
+See the [B601 code and model/units review](b601-review.md) for the verified common
+structure, remaining response differences and the staged hardware identification
+procedure. Removing startup collection alone does not reproduce B601 performance.
+
+The following baseline and local-reference behavior applies only to the default
+`startup_reference` strategy. Output remains zero through at least two seconds
+of continuous real stationary samples. Per-axis
 absolute residual P99 plus four torque LSBs is frozen as a minimum deadzone;
 no fitted mean is removed and contact loads are never learned during output.
 Whole-arm q/v/estimated-a dynamics still supplies J1-J6 model torques, with
@@ -110,8 +253,9 @@ absolute channel's residual, deadzone, full-output torque scale and final
 intensity mapping. A small eligible excess may still produce a small request. Software
 validation does not establish acceptance of physical damping feel.
 
-A complete real six-axis native release event is required for experimental
-output. Unknown, locked or incomplete groups pause new Follower targets and
+A complete real six-axis native release event is required by the default experimental
+startup policy. Only the explicitly bound fixed-mode startup exception above permits
+the initial unobserved state. Subsequent uncertain, locked or incomplete groups pause new Follower targets and
 suppress software commands without replaying native hold. Queued events are
 checked before motion/force writes, but no atomic exclusion with the board is
 guaranteed. Residual software output after an incomplete transition is reported
@@ -443,6 +587,9 @@ measured-response and native-HD arbitration acceptance.
 See the [pinned SDK startup review](sdk-startup-review.md) for the static evidence
 and its limits.
 
+The following detection wait describes the default startup policy. A bound fixed-mode
+`native_button_startup_required=false` instead installs the passive native parser
+without waiting for a ping or initial event, as described above.
 When a board is selected, initial read-only probing makes at most three attempts.
 A legacy ID 7 ping reply selects the existing button-monitor path, which still
 requires continuous fresh frames. For a native HD board, the waiting prompt asks
@@ -529,7 +676,8 @@ reviewed inertial model with display assets. See [model evidence](sdk-startup-re
 | `urdf_scale`, `urdf_offset` | `q_urdf = q_sdk * urdf_scale + urdf_offset` for the arm. Gripper requires 1 and 0. SDK signs and Leader signs are separate conventions. |
 | `torque_scale` | `tau_model = tau_raw * torque_scale`. For arm joints it must equal `1/(sdk_scale*urdf_scale)` to preserve power. Confirm that the decoded torque represents total actual shaft torque, not a feedforward command or pre-subtracted residual. For the gripper, independently convert to motor output-shaft Nm; do not use normalized-opening gearing to rescale it. |
 | `max_age_s`, `max_temperature_c` | Maximum real receive age and motor/MOS temperature; temperature at or above threshold stops. |
-| `max_jump`, `max_velocity`, `max_acceleration` | Maximum position change between received samples, measured speed and estimated acceleration. Arm units: URDF rad, rad/s, rad/s². Gripper: normalized opening and derivatives. Out-of-range state stops; it is not silently cleared. |
+| `max_jump`, `max_velocity` | Maximum position change between received samples and measured speed. Arm units: URDF rad and rad/s; gripper: normalized opening and opening/s. Exceeding either bound stops the session in every motion mode. |
+| `max_acceleration` | Acceleration bound in URDF rad/s² for the arm, or normalized opening/s² for the gripper. Engineering `follow` omits the arm per-frame derivative check; `monitor` retains it and stops on failure; `experiment` instead invalidates the model and zeros ordinary damping when its finite filtered acceleration exceeds the model domain, without stopping following for that condition alone. Gripper checks remain strict. The generated arm value is not a mechanical rating or an established MIT startup limit; see [mode boundaries and derivation](hardware.md#model-acceleration-guards). |
 | `sdk_tolerance` | Allowed discrepancy between decoded CAN and SDK position in SDK radians, or normalized gripper opening. Arm comparison adds measured motion during frame-to-getter delay. This check does not establish the SDK-to-URDF convention. |
 | `limit_margin` | Explicit measured-position tolerance beyond SDK limits (SDK radians, gripper normalized opening), to account for actual quantization/noise. It does not relax command limits. Set from measurement rather than old-arm values. |
 
@@ -663,6 +811,10 @@ disables the server. This launcher does not record LeRobot datasets; existing
 record/replay commands remain separate.
 
 ## Offline validation and source
+
+Use the [offline observer comparison](observer-comparison.md) to reproduce
+acceleration timing and coupled residuals during motion. It uses only synthetic
+data and neither connects hardware nor changes physical damping output.
 
 `lumos-feedback-model` remains an offline standard-library model tool:
 

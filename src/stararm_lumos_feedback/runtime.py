@@ -12,14 +12,20 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .baseline import BaselineEstimator
+from .config import (
+    DEFAULT_GRIPPER_MAX_SPEED_MM_S,
+    native_button_startup_required,
+    validate_gripper_speed_mm_s,
+)
 from .control import Controller
 from .motion import CURRENT_STRATEGIES
 from .transport import CanMonitor, Fashionstar, LeaderGap
 
 JOINT_KEYS = tuple(f"joint_{i}.pos" for i in range(1, 7))
 ACTION_KEYS = JOINT_KEYS + ("gripper.pos",)
-# Engineering target limits for normalized opening, independent of SDK MIT
-# gains. Full travel takes at least 2 s; a delayed cycle gains no extra travel.
+# Legacy normalized-opening default: 40 mm/s across the TypeLJ 80 mm travel.
+# Session speed is bound in physical units; step and elapsed-credit limits
+# remain independent of that speed and of SDK MIT gains.
 GRIPPER_MAX_OPENING_PER_S = 0.5
 GRIPPER_MAX_STEP_OPENING = 0.02
 GRIPPER_MAX_DT_S = 0.04
@@ -47,6 +53,14 @@ class NativeButtonForceUnavailable(RuntimeError):
 
 class BaselineRecaptureError(RuntimeError):
     """A deliberate unloaded capture failed its current-session admission."""
+
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+class DiagnosticHoldError(RuntimeError):
+    """A diagnostic target-hold request cannot satisfy its session contract."""
 
     def __init__(self, code):
         self.code = code
@@ -161,11 +175,11 @@ class LeaderReader:
             with self.transport.lock:
                 self.command_button.update()
                 self.manual_hold = (
-                    self.command_button.pending or self.command_button.locked is not False
+                    not self.command_button.output_allowed
                     or getattr(self.transport, "native_output_unknown", False)
                 )
                 if self.button_status is not None:
-                    self.button_status(self.command_button.verified if not self.command_button.pending else None)
+                    self.button_status(True if self.command_button.verified and not self.command_button.pending else None)
 
     def install(self):
         self.leader.native_button_rx_active = False
@@ -220,7 +234,15 @@ class Session:
         ):
             raise ValueError("Experimental damping requires its explicit engineering contract")
         self.profile, self.robot, self.leader, self.caps = profile, robot, leader, caps
+        self.gripper_max_speed_mm_s = validate_gripper_speed_mm_s(
+            profile.session["robot"].get("gripper_max_speed_mm_s", DEFAULT_GRIPPER_MAX_SPEED_MM_S),
+        )
+        self.gripper_width_mm = profile.gripper.width_m * 1000
+        self.gripper_max_opening_per_s = self.gripper_max_speed_mm_s / self.gripper_width_mm
         self.mode, self.dashboard = mode, dashboard
+        self.threshold_mode = (getattr(profile, "experimental_damping", None) or {}).get(
+            "threshold_mode", "startup_reference",
+        )
         self.monitor = monitor
         self.before_enable = before_enable
         if mode == "experiment":
@@ -259,13 +281,101 @@ class Session:
         self._baseline_recapture_lock = threading.Lock()
         self._baseline_recapture_pending = threading.Event()
         self._baseline_recapture_state = dict(state="idle", reason="not_requested")
+        self._diagnostic_hold_lock = threading.RLock()
+        self._diagnostic_hold = dict(state="inactive", reason="not_requested", arm_target_sdk_rad=None)
+
+    def diagnostic_hold_status(self):
+        with self._diagnostic_hold_lock:
+            status = dict(self._diagnostic_hold)
+            target = status["arm_target_sdk_rad"]
+            status["arm_target_sdk_rad"] = None if target is None else list(target)
+            return status
+
+    def _diagnostic_hold_rejection(self, *, entering):
+        """Inspect cached state only; never perform I/O from an HTTP request."""
+        if not (
+            getattr(self.profile, "engineering", False) is True
+            and self.mode == "experiment" and self.threshold_mode == "fixed"
+        ):
+            return "diagnostic_hold_fixed_experiment_required"
+        if (
+            self.stop.is_set() or self.error is not None or self._startup_rx_error is not None
+            or not self._sdk_history_ready
+            or self.transport is None or self.reader is None or getattr(self.transport, "fault", None)
+        ):
+            return "diagnostic_hold_session_unavailable"
+        if any(cap != 0 for cap in self.caps.effective()):
+            return "diagnostic_hold_zero_caps_required"
+        if entering:
+            if self.reader.manual_hold or getattr(self.transport, "native_output_unknown", False):
+                return "diagnostic_hold_native_unavailable"
+            sent = self._baseline_completed_send
+            if (
+                not isinstance(sent, (list, tuple)) or len(sent) != 7
+                or any(type(value) not in (int, float) or not math.isfinite(value) for value in sent)
+            ):
+                return "diagnostic_hold_complete_follow_required"
+        return None
+
+    def request_diagnostic_hold(self, enabled):
+        """Queue an explicit transition; only step() captures or releases a target."""
+        if type(enabled) is not bool:
+            raise ValueError("Diagnostic target hold requires a boolean enabled setting")
+        with self._diagnostic_hold_lock:
+            state = self._diagnostic_hold["state"]
+            if enabled:
+                if reason := self._diagnostic_hold_rejection(entering=state == "inactive"):
+                    raise DiagnosticHoldError(reason)
+                if state not in ("active", "pending"):
+                    self._diagnostic_hold.update(state="pending", reason="hold_queued")
+            elif state != "inactive":
+                self._diagnostic_hold.update(state="release_pending", reason="release_queued")
+            return self.diagnostic_hold_status()
+
+    def _clear_diagnostic_hold(self, reason):
+        with self._diagnostic_hold_lock:
+            self._diagnostic_hold = dict(state="inactive", reason=reason, arm_target_sdk_rad=None)
+
+    def _diagnostic_hold_action(self, action):
+        """Select six existing SDK-coordinate targets after fresh runtime checks."""
+        with self._diagnostic_hold_lock:
+            state = self._diagnostic_hold["state"]
+            if state == "inactive":
+                return action
+            if reason := self._diagnostic_hold_rejection(entering=False):
+                # In particular, a cap change must stop the session, never
+                # silently resume following or enable damping during diagnosis.
+                raise DiagnosticHoldError(reason)
+            if state == "release_pending":
+                self._clear_diagnostic_hold("released")
+                return action
+            target = self._diagnostic_hold["arm_target_sdk_rad"]
+            if target is None:
+                reason = self._diagnostic_hold_rejection(entering=True)
+                if reason == "diagnostic_hold_native_unavailable":
+                    # A native event may intervene after enqueueing. Retain
+                    # the pending request while ordinary native protection
+                    # pauses sending. A lost completed target must fail below;
+                    # never send a new live target to recreate eligibility.
+                    self._diagnostic_hold["reason"] = reason
+                    return action
+                if reason is not None:
+                    raise DiagnosticHoldError(reason)
+                target = list(self._baseline_completed_send[:6])
+                self._diagnostic_hold["arm_target_sdk_rad"] = target
+            self._diagnostic_hold.update(state="active", reason="holding")
+            selected = dict(action)
+            selected.update(zip(JOINT_KEYS, target))
+            return selected
 
     def baseline_recapture_status(self):
         with self._baseline_recapture_lock:
-            return dict(self._baseline_recapture_state)
+            return dict(self._baseline_recapture_state, threshold_mode=self.threshold_mode)
 
     def _baseline_recapture_rejection(self):
         """Check cached session/native state; never read serial in HTTP threads."""
+        if self.threshold_mode == "fixed":
+            return "fixed_threshold_baseline_not_used"
         if self.mode != "experiment" or self.stop.is_set() or self.error is not None:
             return "active_experiment_required"
         if not self._sdk_history_ready or self.transport is None or self.reader is None:
@@ -381,6 +491,10 @@ class Session:
             for power in powers
         ):
             raise ValueError("Experimental output requires seven finite nonnegative powers")
+        if self.diagnostic_hold_status()["state"] != "inactive":
+            # This also covers an HTTP enqueue or cap change after step()'s
+            # admission. Do not reset the observer: diagnosis needs fresh data.
+            return [0.0] * 7
         ceiling = self.profile.experimental_damping["max_mw"]
         caps = self.caps.effective()
         if ceiling is not None:
@@ -399,7 +513,7 @@ class Session:
         self.check_cancelled()
 
     def initial_baseline_admission(self, samples):
-        """Qualify only the first local unloaded window; never relearn a load."""
+        """Check common output admission and optional initial unloaded arrival."""
         diagnostics = dict(
             axis_names=[f"J{i}" for i in range(1, 7)] + ["gripper"],
             axis_units=["rad"] * 6 + ["normalized_opening"],
@@ -413,6 +527,7 @@ class Session:
         def result(allowed, reason):
             admission = dict(
                 allowed=allowed, reason=reason, common_allowed=diagnostics["target_error"] is not None,
+                threshold_mode=self.threshold_mode,
                 **diagnostics,
                 groups={
                     name: dict(allowed=allowed, reason=reason, axis_indices=indices.copy())
@@ -421,6 +536,9 @@ class Session:
             )
             if diagnostics["target_error"] is not None:
                 for name, indices in groups.items():
+                    if self.threshold_mode == "fixed":
+                        admission["groups"][name].update(allowed=True, reason="fixed_threshold_admission_allowed")
+                        continue
                     target_waiting = any(abs(target_error[i]) > target_tolerance[i] for i in indices)
                     arrival_waiting = any(abs(arrival_error[i]) > arrival_tolerance[i] for i in indices)
                     admission["groups"][name].update(
@@ -442,6 +560,19 @@ class Session:
 
         allowed = self.transport.observe_native_state()
         self.reader._command_button_state()
+        if self.threshold_mode == "fixed":
+            # An explicit bound startup exception permits only the parser's
+            # untouched unknown state; it never fabricates a release event.
+            with self.transport.lock:
+                button = getattr(self.transport, "command_button", None)
+                allowed = allowed and (
+                    button is not None and button.output_allowed
+                    and (
+                        button.verified is True
+                        or not native_button_startup_required(self.profile.experimental_damping)
+                    )
+                    and not button.pending and not getattr(self.transport, "native_output_unknown", False)
+                )
         if not allowed or self.reader.manual_hold:
             self._baseline_completed_send = None
             return denied("waiting_native_unlock")
@@ -504,6 +635,8 @@ class Session:
             target_blocked_axes=target_blocked, arrival_blocked_axes=arrival_blocked,
             blocked_axes=[name for name in diagnostics["axis_names"] if name in target_blocked or name in arrival_blocked],
         )
+        if self.threshold_mode == "fixed":
+            return result(True, "fixed_threshold_admission_allowed")
         if any(abs(q - executed) > margin for q, executed, margin in zip(final_target, sent, target_tolerance)):
             return denied("waiting_follow_target")
         if any(abs(sample.q - executed) > margin for sample, executed, margin in zip(samples, sent, arrival_tolerance)):
@@ -520,7 +653,7 @@ class Session:
             if not math.isfinite(elapsed):
                 raise RuntimeError("Invalid gripper target timing")
             dt = max(0.0, min(GRIPPER_MAX_DT_S, elapsed))
-            step = min(GRIPPER_MAX_STEP_OPENING, GRIPPER_MAX_OPENING_PER_S * dt)
+            step = min(GRIPPER_MAX_STEP_OPENING, self.gripper_max_opening_per_s * dt)
             desired = max(0.0, min(1.0, action["gripper.pos"]))
             target = self._gripper_last_target + max(-step, min(step, desired - self._gripper_last_target))
         self._gripper_last_stamp = now
@@ -562,6 +695,7 @@ class Session:
             self._last_status_at = now
         telemetry.update(
             requested_mw=actual,
+            diagnostic_target_hold=self.diagnostic_hold_status(),
             predicted_mw=power,
             hold_requested=holds if self.mode == "run" else [False] * 7,
             automatic_hold=self.controller.hold and self.automatic_hold_accepted,
@@ -570,7 +704,9 @@ class Session:
             error=None if self.error is None else str(self.error),
             **self._status_cache,
             gripper_target_limits=dict(
-                max_opening_per_s=GRIPPER_MAX_OPENING_PER_S,
+                max_speed_mm_s=self.gripper_max_speed_mm_s,
+                full_opening_mm=self.gripper_width_mm,
+                max_opening_per_s=self.gripper_max_opening_per_s,
                 max_step_opening=GRIPPER_MAX_STEP_OPENING,
                 max_elapsed_credit_s=GRIPPER_MAX_DT_S,
                 source="runtime engineering limits; hardware effects not validated",
@@ -600,14 +736,17 @@ class Session:
         if samples is not None:
             telemetry["age_ms"] = [(time.monotonic() - s.stamp) * 1000 for s in samples]
             telemetry["q_sdk"] = [s.q for s in samples]
-            telemetry["measured_nm"] = [s.torque for s in samples]
+            telemetry["q_urdf"] = [self.profile.to_model(i, s.q) for i, s in enumerate(samples[:6])]
+            telemetry["current_measured_nm"] = [s.torque for s in samples]
+            if not (telemetry.get("model_valid") and telemetry.get("aligned_dynamics", {}).get("valid")):
+                telemetry["measured_nm"] = list(telemetry["current_measured_nm"])
+            # Aligned measured/model/residual values share their historical
+            # model time. Do not replace just measured torque with newer data.
             telemetry["temperature_c"] = [s.temperature for s in samples]
             telemetry["current_ma"] = [None] * 7
             # Geometry remains live; expensive baseline/diagnostic summaries
             # above run at status_rate_hz, independent of safety/control.
-            telemetry["pose"] = self.controller.pose(
-                [self.profile.to_model(i, s.q) for i, s in enumerate(samples[:6])]
-            )
+            telemetry["pose"] = self.controller.pose(telemetry["q_urdf"])
         self.dashboard.publish(status=status, mode=self.mode, **telemetry)
 
     def check(self):
@@ -885,18 +1024,24 @@ class Session:
                 action[key] += offset
             if not all(math.isfinite(action[key]) for key in JOINT_KEYS):
                 raise RuntimeError("Invalid relative Leader action")
-        self.desired = [action[k] for k in ACTION_KEYS]
         samples = self.check()
         self.check_sdk(samples)
         # Recheck after any SDK/serial call, before force/motion writes.
         samples = self.check()
+        action = self._diagnostic_hold_action(action)
+        self.desired = [action[k] for k in ACTION_KEYS]
         if self.target is None:
             self.target = [s.q for s in samples]
         if self.mode == "experiment":
             self._process_baseline_recapture()
+            observation = {}
+            if self.controller.aligned_dynamics is not None:
+                recent = getattr(self.monitor, "recent_arm_history", None)
+                observation["arm_history"] = recent(ended_at=time.monotonic()) if recent is not None else None
             self.controller.update(
                 samples, self.target, self.desired,
                 baseline_admission=self.initial_baseline_admission(samples),
+                **observation,
             )
             self._finish_baseline_recapture()
         elif self.mode != "follow":
@@ -964,6 +1109,8 @@ class Session:
             self.check_cancelled()
             self.leader.connection_cancel = self.stop
             self.leader.button_waiting = lambda: self.publish("button_board_waiting")
+            if self.mode in ("follow", "monitor", "experiment") and getattr(self.profile, "experimental_damping", None) is not None:
+                self.leader.button_startup_required = native_button_startup_required(self.profile.experimental_damping)
             try:
                 self.leader.connect()
             except RuntimeError as exc:
@@ -971,26 +1118,26 @@ class Session:
                     raise SessionCancelled from None
                 raise
             button_status = getattr(self.dashboard, "button_status", None)
-            if button_status is not None and self.leader.config.button_enabled:
-                # connect() requires a matching legacy ping or complete native
-                # six-joint button command group received from the UART.
-                button_status(True)
             button = getattr(self.leader, "hd_button", None)
             command_button = button if button is not None and button.id is None else None
+            if button_status is not None and self.leader.config.button_enabled:
+                # Direct startup keeps an unobserved native board unverified.
+                button_status(True if command_button is None or command_button.verified else None)
             if command_button is not None and self.mode == "run":
                 raise NativeButtonForceUnavailable(
                     "Native HD button board writes Leader controls independently; "
                     "force-output arbitration for this board has not been validated. Use follow/monitor."
                 )
             if self.mode == "experiment":
-                # A native board can write the bus even when the software
-                # board selector is off. This bound contract requires a real
-                # complete release event before any experimental arm output.
+                # Keep native RX protection even without startup detection.
+                # Explicit direct startup permits pristine unknown state only.
                 required = self.profile.experimental_damping["native_button_required"]
                 if required and command_button is None:
                     from lerobot_robot_lumos_stararm102.button_protocol import CommandButtonState
 
-                    command_button = CommandButtonState()
+                    command_button = CommandButtonState(
+                        require_startup_release=native_button_startup_required(self.profile.experimental_damping),
+                    )
             self.check_cancelled()
             output_options = {}
             if self.mode == "experiment":
@@ -1139,6 +1286,7 @@ class Session:
         finally:
             self._sdk_history_ready = False
             self.stop.set()
+            self._clear_diagnostic_hold("session_stopped")
             if self.mode == "experiment":
                 with self._baseline_recapture_lock:
                     if self._baseline_recapture_state["state"] in ("pending", "collecting"):

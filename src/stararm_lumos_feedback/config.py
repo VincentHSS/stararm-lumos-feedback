@@ -8,6 +8,17 @@ from pathlib import Path
 from .gripper import TypeLJ04041254
 from .model import JOINTS, DynamicsModel, vector
 
+DEFAULT_GRIPPER_MAX_SPEED_MM_S = 40.0
+
+
+def validate_gripper_speed_mm_s(value):
+    """Validate the physical-opening target rate before any hardware is opened."""
+    # Check bounds before isfinite so arbitrarily large integers also fail as
+    # ordinary invalid configuration, without float-conversion overflow.
+    if type(value) not in (int, float) or not 1 <= value <= 80 or not math.isfinite(value):
+        raise ValueError("gripper_max_speed_mm_s must be a finite number in 1..80 mm/s")
+    return float(value)
+
 
 def number(value, label, low=None, high=None):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
@@ -58,6 +69,106 @@ GUARD_KEYS = "can_bitrate can_skew_s leader_query_s leader_gap_s cycle_timeout_s
 GRIPPER_KEYS = "type motor_margin_rad max_motor_jump_rad max_motor_velocity_rad_s sdk_motor_tolerance_rad"
 
 
+def experimental_observer(options):
+    """Explicit bound selection; historical profiles keep their old observer."""
+    value = options.get("dynamics_observer", "filtered_acceleration")
+    if value not in ("filtered_acceleration", "aligned_rnea"):
+        raise ValueError("experimental_damping.dynamics_observer must be filtered_acceleration or aligned_rnea")
+    if value == "aligned_rnea" and options.get("threshold_mode", "startup_reference") != "fixed":
+        raise ValueError("aligned_rnea requires fixed thresholds")
+    return value
+
+
+def native_button_startup_required(options):
+    """Bound permission to start fixed feedback without waiting for a new press.
+
+    This does not assert a release event or disable ongoing native lock parsing.
+    Existing profiles retain their verified-release prerequisite.
+    """
+    value = options.get("native_button_startup_required", True)
+    if type(value) is not bool:
+        raise ValueError("native_button_startup_required must be a boolean")
+    if not value and options.get("threshold_mode", "startup_reference") != "fixed":
+        raise ValueError("Starting without a native button event requires fixed thresholds")
+    return value
+
+
+def fixed_threshold_status(commissioning):
+    """A bound tuning declaration, separate from model mass and hardware ranges.
+
+    Missing status keeps fixed-threshold experiments observational. The review
+    describes the completed hardware/model/unit checks and stationary, moving
+    unloaded and loaded tuning; it does not store measurements or tune a policy.
+    """
+    if commissioning is None:
+        return "not_measured"
+    if not isinstance(commissioning, dict):
+        raise ValueError("Invalid engineering commissioning contract")
+    status = commissioning.get("fixed_threshold_status", "not_measured")
+    if status not in ("not_measured", "partially_measured", "measured"):
+        raise ValueError("fixed_threshold_status must be not_measured, partially_measured or measured")
+    review = commissioning.get("fixed_threshold_review")
+    if status != "not_measured" or review is not None:
+        exact(review, "basis axes" if status == "partially_measured" else "basis", "fixed_threshold_review")
+        if not isinstance(review["basis"], str) or not review["basis"].strip():
+            raise ValueError("fixed_threshold_review.basis must describe the measured tuning basis")
+        if status == "partially_measured":
+            axes = review["axes"]
+            if (
+                not isinstance(axes, list) or not 1 <= len(axes) <= 6
+                or any(type(index) is not int or not 0 <= index <= 6 for index in axes)
+                or len(set(axes)) != len(axes)
+            ):
+                raise ValueError("fixed_threshold_review.axes must contain 1 to 6 unique integer indices from 0 to 6")
+    return status
+
+
+def fixed_threshold_ready_axes(commissioning):
+    """Reviewed output eligibility in J1–J6, gripper order, not measured data."""
+    status = fixed_threshold_status(commissioning)
+    if status == "partially_measured":
+        reviewed = commissioning["fixed_threshold_review"]["axes"]
+        return [index in reviewed for index in range(7)]
+    return [status == "measured"] * 7
+
+
+def fixed_threshold_trial_axes(commissioning):
+    """Explicit unmeasured trial permission, never a measured tuning declaration."""
+    if commissioning is None:
+        return [False] * 7
+    if not isinstance(commissioning, dict):
+        raise ValueError("Invalid engineering commissioning contract")
+    experimental = commissioning.get("experimental_damping")
+    if experimental is None:
+        return [False] * 7
+    if not isinstance(experimental, dict):
+        raise ValueError("experimental_damping must be an object")
+    if "operator_unmeasured_trial" not in experimental:
+        return [False] * 7
+    label = "experimental_damping.operator_unmeasured_trial"
+    trial = experimental["operator_unmeasured_trial"]
+    exact(trial, "authorized axes basis", label)
+    if trial["authorized"] is not True:
+        raise ValueError(f"{label}.authorized must be true")
+    axes = trial["axes"]
+    if (
+        not isinstance(axes, list) or not 1 <= len(axes) <= 7
+        or any(type(index) is not int or not 0 <= index <= 6 for index in axes)
+        or len(set(axes)) != len(axes)
+    ):
+        raise ValueError(f"{label}.axes must contain 1 to 7 unique integer indices from 0 to 6")
+    if not isinstance(trial["basis"], str) or not trial["basis"].strip():
+        raise ValueError(f"{label}.basis must describe the operator's unmeasured trial request")
+    if experimental.get("threshold_mode", "startup_reference") != "fixed":
+        raise ValueError(f"{label} requires fixed thresholds")
+    if experimental.get("local_reference_enabled", False) is not False:
+        raise ValueError(f"{label} cannot enable a local residual reference")
+    ready = fixed_threshold_ready_axes(commissioning)
+    if any(ready[index] for index in axes):
+        raise ValueError(f"{label}.axes must not overlap measured threshold axes")
+    return [index in axes for index in range(7)]
+
+
 class GripperMotorError(RuntimeError):
     """A raw TypeLJ guard failure with JSON-safe diagnostic measurements."""
 
@@ -92,6 +203,9 @@ class Profile:
         self.data = data
         self.commissioning = data.get("commissioning")
         self.engineering = self.commissioning is not None
+        self.fixed_threshold_status = fixed_threshold_status(self.commissioning)
+        self.fixed_threshold_ready_axes = tuple(fixed_threshold_ready_axes(self.commissioning))
+        self.fixed_threshold_trial_axes = tuple(fixed_threshold_trial_axes(self.commissioning))
         self.experimental_damping = None
         if self.engineering:
             state = self.commissioning
@@ -100,6 +214,14 @@ class Profile:
                 experimental_keys = "authorized unloaded_confirmed max_mw native_button_required"
                 if isinstance(experimental, dict) and "local_reference_enabled" in experimental:
                     experimental_keys += " local_reference_enabled"
+                if isinstance(experimental, dict) and "threshold_mode" in experimental:
+                    experimental_keys += " threshold_mode"
+                if isinstance(experimental, dict) and "dynamics_observer" in experimental:
+                    experimental_keys += " dynamics_observer"
+                if isinstance(experimental, dict) and "native_button_startup_required" in experimental:
+                    experimental_keys += " native_button_startup_required"
+                if isinstance(experimental, dict) and "operator_unmeasured_trial" in experimental:
+                    experimental_keys += " operator_unmeasured_trial"
                 exact(experimental, experimental_keys, "experimental_damping")
                 if (
                     experimental["authorized"] is not True
@@ -111,6 +233,16 @@ class Profile:
                 local_reference = experimental.get("local_reference_enabled", False)
                 if type(local_reference) is not bool:
                     raise ValueError("experimental_damping.local_reference_enabled must be a boolean")
+                threshold_mode = experimental.get("threshold_mode", "startup_reference")
+                if threshold_mode not in ("startup_reference", "fixed"):
+                    raise ValueError("experimental_damping.threshold_mode must be startup_reference or fixed")
+                experimental_observer(experimental)
+                native_button_startup_required(experimental)
+                if threshold_mode == "fixed":
+                    if local_reference:
+                        raise ValueError("Fixed thresholds cannot enable a local residual reference")
+                    if data["mass_coverage"] not in ("urdf_includes_typelj", "explicit_typelj_payload"):
+                        raise ValueError("Fixed thresholds require confirmed model mass coverage")
                 if local_reference and data["mass_coverage"] not in (
                     "urdf_includes_typelj", "explicit_typelj_payload",
                 ):
@@ -262,11 +394,18 @@ class Profile:
         fps = self.session.get("fps", 30)
         if type(fps) is not int or not 1 <= fps <= 100:
             raise ValueError("fps must be an integer in 1..100")
+        if (self.experimental_damping is not None
+                and experimental_observer(self.experimental_damping) == "aligned_rnea"
+                and 2 / fps >= min(axis["max_age_s"] for axis in self.axes[:6])):
+            raise ValueError("Aligned dynamics needs a two-sided window shorter than every arm feedback age limit")
         status_rate = self.session.get("status_rate_hz", 5)
         number(status_rate, "status_rate_hz", 1, 20)
         if self.guards["cycle_timeout_s"] <= 1 / fps + self.guards["leader_query_s"]:
             raise ValueError("cycle_timeout_s must exceed the loop period plus Leader query time")
         robot, leader = self.session["robot"], self.session["teleop"]
+        self.gripper_max_speed_mm_s = validate_gripper_speed_mm_s(
+            robot.get("gripper_max_speed_mm_s", DEFAULT_GRIPPER_MAX_SPEED_MM_S),
+        )
         if robot.get("type") != "lumos" or leader.get("type") != "stararm102":
             raise ValueError("Expected Lumos / StarArm102 session")
         if robot.get("gripper", True) is not True or leader.get("gripper", True) is not True:

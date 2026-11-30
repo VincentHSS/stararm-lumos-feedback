@@ -225,12 +225,14 @@ vm.runInContext(`
     motor_status:Array(7).fill(0),requested_mw:Array(7).fill(null),predicted_mw:Array(7).fill(null),hold_requested:Array(7).fill(null),
     residual_verified:false,policy:Array(7).fill({})};
   pageConnected=true;stateReceivedAt=nowMs();
+  if(showAlignmentTarget!==false)throw new Error("Calibration ghost must be opt-in");
   for(const language of ["zh","en"]){
+    showAlignmentTarget=false;
     lang=language;translate();
     if(!$("common").disabled||!$("cap0").disabled||!$("applyButton").disabled)throw new Error("Inspect inputs enabled");
     if(!$("commissioning").textContent.includes(copy[lang].forceBlocked))throw new Error("Force blocking banner missing");
     if(!$("commissioning").textContent.includes(copy[lang].massUnconfirmed))throw new Error("Mass warning missing");
-    if(!$("modeNote").textContent.includes(copy[lang].inspectNote))throw new Error("Inspect explanation missing");
+    if($("modeNote"))throw new Error("Removed explanation was restored");
     const row=$("rows").children[0].children.map(cell=>cell.textContent);
     if(row[2]!==copy[lang].motorDisabled)throw new Error("Disabled motor mislabelled");
     if(row[6]!=="—"||row[7]!=="—")throw new Error("Unknown requests displayed as values");
@@ -242,7 +244,7 @@ vm.runInContext(`
     state.mode="inspect";state.caps_writable=false;render();
     if($("baseline").textContent.includes("42"))throw new Error("Inspect displayed a sampled baseline");
     state.mode="preview";state.status="preview_ready";render();
-    if(!$("modeNote").textContent.includes(copy[lang].previewNote))throw new Error("Preview explanation missing");
+    if($("modeNote"))throw new Error("Removed explanation was restored");
     if(!$("capsReadOnly").textContent.includes(copy[lang].previewCaps))throw new Error("Preview caps explanation missing");
     if($("baseline").textContent.includes("42"))throw new Error("Preview displayed a sampled baseline");
     if(!$("common").disabled)throw new Error("Preview caps enabled");
@@ -256,7 +258,8 @@ vm.runInContext(`
     if(!$("showAlignmentTarget").disabled||!$("alignmentTable").hidden||$("alignmentStatus").textContent!==copy[lang].alignmentUnavailable||displayedTarget!==null)throw new Error("Missing alignment reference was not clearly unavailable");
     modelDefinition.alignment={available:true,target_sdk_rad:[.4,-.1,0,0,0,0],target_urdf_rad:[1.2,-.1,0,0,0,0],leader_home_deg:[-30,20,0,0,0,0],leader_ids:[0,1,2,3,4,5],tolerance_rad:Array(6).fill(.2)};
     render();
-    if(!$("showAlignmentTarget").checked||$("showAlignmentTarget").disabled||$("alignmentTable").hidden)throw new Error("Calibration target was not enabled by default");
+    if($("showAlignmentTarget").checked||$("showAlignmentTarget").disabled||$("alignmentTable").hidden||displayedTarget!==null)throw new Error("Default model view should not be tinted by the calibration target");
+    $("showAlignmentTarget").checked=true;$("showAlignmentTarget").listeners.change();
     if(displayedTarget!==modelDefinition.alignment.target_urdf_rad||displayedTarget[0]!==1.2)throw new Error("URDF target was omitted or transformed again");
     if($("alignmentStatus").textContent!==copy[lang].alignmentCurrentFresh)throw new Error("Fresh alignment reference explanation missing");
     const alignmentRow=$("alignmentRows").children[0].children.map(cell=>cell.textContent);
@@ -288,7 +291,7 @@ vm.runInContext(`
     if(displayedTarget!==state.current_alignment.target_urdf_rad)throw new Error("Current-pose ghost does not use validated reference");
     state.connection.startup_pose_options.push("current_relative");state.relative_alignment={...state.current_alignment,source:"current_relative_origin",leader_home_deg:[4.1,.1,-1.7,3.3,2.8,-7.7]};
     $("startupPose").value="current_relative";$("startupPose").listeners.change();
-    if($("alignmentStatus").textContent!==copy[lang].alignmentRelativeFresh||!$("startupPoseNote").textContent.includes(copy[lang].startupRelativeNote))throw new Error("Relative startup explanation missing");
+    if($("alignmentStatus").textContent!==copy[lang].alignmentRelativeFresh)throw new Error("Relative startup status missing");
     if($("alignmentRows").children[3].children[6].textContent!=="3.30"||displayedTarget!==state.relative_alignment.target_urdf_rad)throw new Error("Relative display changed the original Leader home or current reference");
     state.telemetry_fresh=false;render();
     if(!$("alignmentTable").hidden||displayedTarget!==null)throw new Error("Stale current-pose reference survived");
@@ -338,11 +341,11 @@ vm.runInContext(`
       if($("feedbackBlocked").hidden||$("feedbackBlocked").textContent!==copy[lang].force_profile_unreviewed)throw new Error("Force readiness reason missing");
       for(const mode of ["follow","monitor","run"]){
         state.connection={...state.connection,state:"active",mode,can_start:false,can_stop:true};render();
-        if(!$("connectionSummary").textContent.includes(copy[lang][mode])||!$("modeNote").textContent.includes(copy[lang][mode+"Note"]))throw new Error("Current motion mode incorrectly described");
+        if(!$("connectionSummary").textContent.includes(copy[lang][mode]))throw new Error("Current motion mode incorrectly described");
         if($("connectionSummary").textContent.includes(copy[lang].connectionQueryNote))throw new Error("Motion described as read-only queries");
-        if(!$("status").textContent.includes(copy[lang][mode])||$("modeNote").textContent!==copy[lang][mode+"Note"])throw new Error("Motion mode label missing");
+        if(!$("status").textContent.includes(copy[lang][mode]))throw new Error("Motion mode label missing");
         if(["connectHardware","startFollowing","startMonitoring","startFeedback"].some(id=>!$(id).disabled))throw new Error("Mode can switch during an active session");
-        if($("connectionSwitchNote").hidden)throw new Error("Mode switch explanation missing");
+        if($("connectionSwitchNote"))throw new Error("Removed switch explanation was restored");
         if($("disconnectHardware").textContent!==copy[lang].stopMotion)throw new Error("Motion stop label incorrect");
       }
       state.connection={...state.connection,state:"idle",mode:"inspect",can_start:true,can_stop:false,available_modes:["inspect"]};render();

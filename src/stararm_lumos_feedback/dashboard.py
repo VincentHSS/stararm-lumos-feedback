@@ -86,6 +86,7 @@ class Dashboard:
                             caps=dashboard.caps.get(),
                             token=dashboard.token,
                             policy=dashboard.profile.policy,
+                            tuning=dashboard.tuning_status(),
                             profile_status=dashboard.profile_status(),
                             caps_writable=dashboard.caps_writable(state),
                         ),
@@ -100,7 +101,7 @@ class Dashboard:
                     # files or path traversal can be reached through this route.
                     web = (Path(__file__).parent / "web").resolve()
                     asset = (web / self.path[len("/assets/") :]).resolve()
-                    mime = {".js": "text/javascript", ".stl": "model/stl", ".txt": "text/plain", ".svg": "image/svg+xml"}.get(
+                    mime = {".js": "text/javascript", ".css": "text/css", ".stl": "model/stl", ".txt": "text/plain", ".svg": "image/svg+xml"}.get(
                         asset.suffix.lower()
                     )
                     if not asset.is_relative_to(web) or not asset.is_file() or mime is None:
@@ -119,6 +120,43 @@ class Dashboard:
             def do_POST(self):
                 if not self.trusted() or self.headers.get("X-Feedback-Token") != dashboard.token:
                     self.reply(403, {"error": "Invalid local origin/token"})
+                    return
+                if self.path == "/api/tuning":
+                    if dashboard.connection is None or not callable(getattr(dashboard.connection, "update_tuning", None)):
+                        self.reply(409, {"error": "Connection controls unavailable", "code": "tuning_unavailable"})
+                        return
+                    try:
+                        size = int(self.headers.get("Content-Length", "0"))
+                        if not 0 < size <= 32768:
+                            raise ValueError("Invalid request size")
+                        self.connection.settimeout(1)
+                        value = json.loads(self.rfile.read(size))
+                        self.reply(200, dashboard.connection.update_tuning(value))
+                    except (ValueError, TypeError, KeyError, OSError) as exc:
+                        self.reply(400, {"error": str(exc)})
+                    except RuntimeError as exc:
+                        self.reply(409, {"error": str(exc), "code": getattr(exc, "code", "tuning_conflict")})
+                    return
+                if self.path == "/api/diagnostic-target-hold":
+                    if dashboard.connection is None:
+                        self.reply(409, {"error": "Connection controls unavailable", "code": "connection_unavailable"})
+                        return
+                    try:
+                        size = int(self.headers.get("Content-Length", "0"))
+                        if not 0 < size <= 4096:
+                            raise ValueError("Invalid request size")
+                        self.connection.settimeout(1)
+                        value = json.loads(self.rfile.read(size))
+                        if not isinstance(value, dict) or set(value) != {"enabled"} or type(value["enabled"]) is not bool:
+                            raise ValueError("Only a boolean enabled setting is supported")
+                        self.reply(200, dashboard.connection.request_diagnostic_hold(value["enabled"]))
+                    except (ValueError, TypeError, KeyError, OSError) as exc:
+                        self.reply(400, {"error": str(exc)})
+                    except RuntimeError as exc:
+                        error = {"error": str(exc)}
+                        if getattr(exc, "code", None):
+                            error["code"] = exc.code
+                        self.reply(409, error)
                     return
                 if self.path == "/api/experimental-baseline":
                     if dashboard.connection is None:
@@ -234,6 +272,14 @@ class Dashboard:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, name="lumos-dashboard", daemon=True)
+
+    def tuning_status(self):
+        describe_connection = getattr(self.connection, "tuning_status", None)
+        if callable(describe_connection):
+            return describe_connection()
+        from .tuning import describe
+
+        return describe(self.profile)
 
     def profile_status(self):
         """Expose commissioning flags, never local paths or source evidence."""

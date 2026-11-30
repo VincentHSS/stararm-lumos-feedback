@@ -406,8 +406,7 @@ class Fashionstar:
         self._native_confirmed_takeover()
         allowed = (
             not self.command_button.pending
-            and self.command_button.locked is False
-            and self.command_button.verified is True
+            and self.command_button.output_allowed
             and not self.native_output_unknown
         )
         if not allowed:
